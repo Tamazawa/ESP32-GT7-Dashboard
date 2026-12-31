@@ -3,7 +3,7 @@
 
 > Unofficial fork of [caa1211/esp32-gt7-dashboard](https://github.com/caa1211/esp32-gt7-dashboard) 2.0.2. The dashboard, its seven themes and the documentation below are the original author's work.
 
-**[Open the web installer](../../deployments/github-pages)** (use **View deployment**), or download the Windows installer from [Releases](../../releases).
+***[Open the web installer](../../deployments/github-pages)** (use **View deployment**), or download the Windows installer from [Releases](../../releases).
 
 ## What this fork adds
 
