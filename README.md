@@ -27,15 +27,15 @@ On the 2.4 to 3.5-inch boards the alert shows a large gear and the speed, becaus
 | Screen | Board | PlatformIO environment | Status |
 | --- | --- | --- | --- |
 | 2.4" | ESP32-2432S024 | `esp32-2432s024` | Experimental |
-| 2.8" ILI9341 | ESP32-2432S028 | `esp32` | Emulator-tested |
-| 2.8" ST7789 | ESP32-2432S028 | `esp32-st7789` | Emulator-tested |
+| 2.8" ILI9341 | ESP32-2432S028 | `esp32` | Works on a real board |
+| 2.8" ST7789 | ESP32-2432S028 | `esp32-st7789` | Works on a real board |
 | 3.2" | ESP32-2432S032 | `esp32-2432s032` | Experimental |
 | 3.5" | ESP32-3248S035 | `esp32-3248s035` | Experimental |
 | 4.3" | ESP32-8048S043 | `esp32s3-8048s043` | Experimental |
 | 5" | ESP32-8048S050 | `esp32s3-8048s050` | Experimental |
 | 7" | ESP32-8048S070 | `esp32s3-8048s070` | Experimental |
 
-Every build starts in [Espressif's emulator](https://github.com/espressif/esp-emulator). None of the 2.1.0 builds has been confirmed on a real board yet. On experimental boards the display colours, orientation and touch are unverified. Please open an issue with your board name and a photo if something is wrong.
+Every build starts in [Espressif's emulator](https://github.com/espressif/esp-emulator). Both 2.8-inch 2.1.0 builds are also confirmed on real boards. The other sizes are not yet. On experimental boards the display colours, orientation and touch are unverified. Please open an issue with your board name and a photo if something is wrong.
 
 The 4.3, 5 and 7-inch builds expect the capacitive (C) version with a GT911 touch controller. The 2.4, 3.2 and 3.5-inch builds detect resistive or capacitive touch at start-up.
 
