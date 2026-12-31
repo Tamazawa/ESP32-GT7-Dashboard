@@ -10,7 +10,24 @@
 // selezione la configurazione nella cartella lgfx_user
 // #include <LGFX_AUTODETECT.hpp>  // Preparare la classe "LGFX"
 // #include <lgfx_user/LGFX_ESP8266_sample.hpp>
+#if defined(DISPLAY_PANEL_8048S070) || defined(DISPLAY_PANEL_8048S050) || defined(DISPLAY_PANEL_8048S043)
+#define DISPLAY_PANEL_800X480 1
+#endif
+#if defined(DISPLAY_PANEL_8048S043)
+#include <lgfx_user/LGFX_ESP32S3_RGB_ESP32-8048S043.h>
+#elif defined(DISPLAY_PANEL_8048S050)
+#include <lgfx_user/LGFX_Sunton_ESP32-8048S050.h>
+#elif defined(DISPLAY_PANEL_8048S070)
+#include <lgfx_user/LGFX_Sunton_ESP32-8048S070.h>
+#endif
+#if defined(DISPLAY_PANEL_800X480)
+static constexpr uint8_t DASHBOARD_DISPLAY_ROTATION = 0;
+#elif defined(DISPLAY_PANEL_2432S024) || defined(DISPLAY_PANEL_2432S032) || defined(DISPLAY_PANEL_3248S035)
+#include <lgfx_user/LGFX_Sunton_SPI.h>
+#else
 #include <lgfx_user/LGFX_ESP32_esp32-2432s028.hpp>
+#endif
+#include "dashboard/WideFonts.h"
 //  dashboard + free deck grafica
 #include <Arduino.h>
 #include <Preferences.h>
@@ -19,7 +36,13 @@
 #include <GT7DerivedMetrics.h>
 #include "version.h"
 
+#if defined(DISPLAY_PANEL_800X480)
+#include "dashboard/ScaledCanvas.h"
+#elif defined(DISPLAY_PANEL_3248S035)
+#include "dashboard/ScaledPanel.h"
+#else
 static LGFX tft;
+#endif
 
 static const int SCREEN_WIDTH = 320;
 static const int SCREEN_HEIGHT = 240;
@@ -137,7 +160,16 @@ enum class DashboardTheme : uint8_t
 	Mono = 4,
 	Pocket = 5,
 	Endurance = 6,
+#if defined(DISPLAY_PANEL_800X480)
+	Wide = 7,
+#endif
 };
+
+#if defined(DISPLAY_PANEL_800X480)
+static constexpr DashboardTheme DASHBOARD_DEFAULT_THEME = DashboardTheme::Wide;
+#else
+static constexpr DashboardTheme DASHBOARD_DEFAULT_THEME = DashboardTheme::GT3;
+#endif
 
 struct DashboardThemeDescriptor
 {
@@ -153,6 +185,9 @@ static constexpr DashboardThemeDescriptor DASHBOARD_THEMES[] = {
 	{DashboardTheme::Mono, "MONO"},
 	{DashboardTheme::Pocket, "POCKET"},
 	{DashboardTheme::Endurance, "ENDURANCE"},
+#if defined(DISPLAY_PANEL_800X480)
+	{DashboardTheme::Wide, "WIDE"},
+#endif
 };
 static constexpr size_t DASHBOARD_THEME_COUNT =
 	sizeof(DASHBOARD_THEMES) / sizeof(DASHBOARD_THEMES[0]);
@@ -512,12 +547,12 @@ private:
 	void loadDashboardTheme()
 	{
 		dashboardPreferencesReady = dashboardPreferences.begin("gt7dash", false);
-		uint8_t storedTheme = static_cast<uint8_t>(DashboardTheme::GT3);
+		uint8_t storedTheme = static_cast<uint8_t>(DASHBOARD_DEFAULT_THEME);
 		if (dashboardPreferencesReady)
 		{
 			touchSetupRequired = !dashboardPreferences.isKey("touchRot");
 			storedTheme = dashboardPreferences.getUChar(
-				"theme", static_cast<uint8_t>(DashboardTheme::GT3));
+				"theme", static_cast<uint8_t>(DASHBOARD_DEFAULT_THEME));
 			const uint8_t storedBrightness = dashboardPreferences.getUChar(
 				"brightness", DEFAULT_BRIGHTNESS_PERCENT);
 			userBrightnessPercent =
@@ -1171,6 +1206,14 @@ public:
 
 	void loop()
 	{
+		runLoop();
+#if defined(DISPLAY_PANEL_800X480)
+		presentDisplay();
+#endif
+	}
+
+	void runLoop()
+	{
         updateTelemetry();
 
 
@@ -1252,8 +1295,17 @@ public:
 		if (activeDashboardTheme != renderedDashboardTheme)
 		{
 			renderedDashboardTheme = activeDashboardTheme;
+			releaseThemeSprites();
 			invalidateDashboardRenderer();
 		}
+
+#if !defined(DISPLAY_PANEL_800X480)
+		if (currentPage == 1 && drawCompactAlert(forceUpdate))
+		{
+			forceUpdate = false;
+			return;
+		}
+#endif
 
 		if (currentPage == 1)
 		{
@@ -1292,6 +1344,12 @@ public:
 		case DashboardTheme::Endurance:
 			drawEnduranceDashboard(state, forceUpdate);
 			break;
+#if defined(DISPLAY_PANEL_800X480)
+		case DashboardTheme::Wide:
+			if (settingsScreen == SettingsScreen::ThemeSelection) drawWidePreview(state);
+			else drawWideDashboard(state, forceUpdate);
+			break;
+#endif
 		case DashboardTheme::GT3:
 		default:
 #if GT7_DASHBOARD_LEGACY_UI
@@ -1317,8 +1375,23 @@ public:
 			fromB + (toB - fromB) * amount / 255);
 	}
 
+	// Theme sprites are function-local statics. Remember them so switching the
+	// active theme returns their memory instead of accumulating every theme's.
+	std::map<LGFX_Sprite *, bool *> themeSprites;
+
+	void releaseThemeSprites()
+	{
+		for (auto &entry : themeSprites)
+		{
+			entry.first->deleteSprite();
+			*entry.second = false;
+		}
+		themeSprites.clear();
+	}
+
 	void releaseSpriteAfterThemePreview(LGFX_Sprite &sprite, bool &created)
 	{
+		if (created) themeSprites[&sprite] = &created;
 		if (settingsScreen != SettingsScreen::ThemeSelection || !created) return;
 		sprite.deleteSprite();
 		created = false;
@@ -1335,6 +1408,13 @@ public:
 #include "dashboard/themes/PocketTheme.inc"
 
 #include "dashboard/themes/EnduranceTheme.inc"
+
+#include "dashboard/ShiftAlert.inc"
+
+#if defined(DISPLAY_PANEL_800X480)
+
+#include "dashboard/themes/WideTheme.inc"
+#endif
 
 	void drawThemePlaceholder(
 		const DashboardState &state,

@@ -188,3 +188,16 @@ Configure the repository once at **Repository > Settings > Pages > Build and dep
 Source > GitHub Actions**. The workflow uses the official Pages artifact deployment flow;
 it does not create or maintain a `gh-pages` branch. The contents of `installer/` become the
 site root, so the public URL has no additional `/installer/` segment.
+
+## Additional boards in this fork
+
+`scripts/publish-firmware.mjs` builds only the two 2.8-inch environments. Build the others
+with PlatformIO and copy `firmware.bin` to `installer/firmware/firmware-<board>.bin`:
+
+| Environment | Installer file | Boot files |
+| --- | --- | --- |
+| `esp32-2432s024`, `esp32-2432s032`, `esp32-3248s035` | `firmware-2432s024.bin`, `firmware-2432s032.bin`, `firmware-3248s035.bin` | shared with the 2.8-inch builds |
+| `esp32s3-8048s043`, `esp32s3-8048s050`, `esp32s3-8048s070` | `firmware-8048s043.bin`, `firmware-8048s050.bin`, `firmware-8048s070.bin` | `s3-bootloader.bin`, `s3-partitions.bin` |
+
+The ESP32-S3 bootloader is written at `0x0`, not `0x1000`. Update `version` in every
+`installer/manifest*.json` by hand for these boards.

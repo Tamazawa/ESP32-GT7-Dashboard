@@ -1,4 +1,11 @@
 {
+  "2.1.0": [
+    "Added a full-screen shift alert to every theme: the whole display flashes red from the car's alert RPM until the upshift.",
+    "On 2.4, 2.8, 3.2 and 3.5-inch boards the alert shows a large gear and the speed, then the selected theme returns. On 4.3, 5 and 7-inch boards the theme stays visible and turns red.",
+    "Added experimental builds for 2.4, 3.2, 3.5, 4.3, 5 and 7-inch Sunton boards.",
+    "Added the native 800x480 WIDE theme for 4.3, 5 and 7-inch boards.",
+    "Theme memory is released when the theme changes, which leaves more free memory for Wi-Fi."
+  ],
   "2.0.2": [
     "Fixed Direct GT7 setup after a factory reset or a canceled Wi-Fi setup. The setup QR code stays available until Wi-Fi connects or setup is canceled.",
     "Kept the setup hotspot available after failed connection attempts and added an on-screen Try Again prompt.",

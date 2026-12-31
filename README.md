@@ -1,9 +1,47 @@
 
-# ESP32 GT7 Dashboard ([Installer](https://caa1211.github.io/esp32-gt7-dashboard/?lang=en))
+# ESP32 GT7 Dashboard with full-screen shift alert
 
-[English](README.md) | [繁體中文](README.zh-TW.md)
+> Unofficial fork of [caa1211/esp32-gt7-dashboard](https://github.com/caa1211/esp32-gt7-dashboard) 2.0.2. The dashboard, its seven themes and the documentation below are the original author's work.
 
-> **Theme development:** See the [theme guide](docs/THEME_DEVELOPMENT.md) and [implementation plan](docs/THEME_SWITCH_PLAN.md) for architecture, workflow and hardware acceptance checks.
+**[Open the web installer](../../deployments/github-pages)** (use **View deployment**), or download the Windows installer from [Releases](../../releases).
+
+## What this fork adds
+
+- **Full-screen shift alert in every theme.** The whole screen flashes red from the car's alert RPM until you shift up. It stays off while braking or coasting.
+- **More screen sizes**, listed below.
+- **WIDE theme**, a native 800x480 layout for the 4.3, 5 and 7-inch boards.
+- **Less memory use.** A theme's memory is released when you switch to another theme.
+
+<p align="center">
+  <img src="photos/shift-alert.png" width="900" alt="GT3 theme on a 2.8-inch screen and WIDE theme on a 7-inch screen, each next to its red shift alert">
+</p>
+
+On the 2.4 to 3.5-inch boards the alert shows a large gear and the speed, because these boards have no memory for recolouring a whole theme. On the 4.3 to 7-inch boards the theme stays visible and turns red.
+
+> **Photosensitivity:** the alert is a full-screen red flash. Its rate is kept just under three flashes per second, because faster red flashing can trigger seizures. Keep that limit if you change `SHIFT_FLASH_HALF_MS` in `src/dashboard/ShiftAlert.inc`.
+
+## Boards
+
+| Screen | Board | PlatformIO environment | Status |
+| --- | --- | --- | --- |
+| 2.4" | ESP32-2432S024 | `esp32-2432s024` | Experimental |
+| 2.8" ILI9341 | ESP32-2432S028 | `esp32` | Emulator-tested |
+| 2.8" ST7789 | ESP32-2432S028 | `esp32-st7789` | Emulator-tested |
+| 3.2" | ESP32-2432S032 | `esp32-2432s032` | Experimental |
+| 3.5" | ESP32-3248S035 | `esp32-3248s035` | Experimental |
+| 4.3" | ESP32-8048S043 | `esp32s3-8048s043` | Experimental |
+| 5" | ESP32-8048S050 | `esp32s3-8048s050` | Experimental |
+| 7" | ESP32-8048S070 | `esp32s3-8048s070` | Experimental |
+
+Every build starts in [Espressif's emulator](https://github.com/espressif/esp-emulator). None of the 2.1.0 builds has been confirmed on a real board yet. On experimental boards the display colours, orientation and touch are unverified. Please open an issue with your board name and a photo if something is wrong.
+
+The 4.3, 5 and 7-inch builds expect the capacitive (C) version with a GT911 touch controller. The 2.4, 3.2 and 3.5-inch builds detect resistive or capacitive touch at start-up.
+
+---
+
+# Original documentation
+
+[Original README](https://github.com/caa1211/esp32-gt7-dashboard) | [繁體中文](README.zh-TW.md)
 
 An ESP32 dashboard with **direct GT7 Wi-Fi** and **SimHub USB** telemetry.
 GT7 needs no PC or SimHub; PC games use the bundled SimHub Custom Protocol.
@@ -65,8 +103,7 @@ Simply connect your ESP32 to the same Wi-Fi network as your PS5 and enjoy real-t
 
 Currently supported:
 
-- ESP32-2432S028 with 2.8" ILI9341 touch display
-- ESP32-2432S028 with 2.8" ST7789 touch display
+See [Boards](#boards).
 
 <p align="center">
   <img src="photos/esp32.jpg" width="900" alt="ESP32 GT7 Dashboard">
@@ -101,15 +138,14 @@ While the display is active, tap it once, choose **SELECT THEME**, then select a
 No development tools are required.
 
 1. Connect your ESP32 to your computer using USB.
-2. Open the Web Installer.
-3. Select the display controller fitted to the board: **ILI9341** or **ST7789**.
+2. Open the [web installer](../../deployments/github-pages) of this fork.
+3. Select your screen. On 2.8" boards also select the display controller: **ILI9341** or **ST7789**.
 4. Click **Install**.
 5. Wait for the installation to complete.
 6. Disconnect the USB cable and power the device.
 
-👉 **https://caa1211.github.io/esp32-gt7-dashboard/?lang=en**
+To return a 2.8" board to the original firmware, use the [original installer](https://caa1211.github.io/esp32-gt7-dashboard/?lang=en).
 
-The browser installer supports the classic ESP32 target configured by this repository.
 Firmware maintainers can find the local build, binary staging, flash-offset, and publishing
 procedure in [docs/RELEASING.md](docs/RELEASING.md).
 

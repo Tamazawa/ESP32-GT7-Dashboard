@@ -1,6 +1,26 @@
 {
   "versions": [
     {
+      "version": "2.1.0",
+      "notes": [
+        "Added a full-screen shift alert to every theme: the whole display flashes red from the car's alert RPM until the upshift.",
+        "On 2.4, 2.8, 3.2 and 3.5-inch boards the alert shows a large gear and the speed, then the selected theme returns. On 4.3, 5 and 7-inch boards the theme stays visible and turns red.",
+        "Added experimental builds for 2.4, 3.2, 3.5, 4.3, 5 and 7-inch Sunton boards.",
+        "Added the native 800x480 WIDE theme for 4.3, 5 and 7-inch boards.",
+        "Theme memory is released when the theme changes, which leaves more free memory for Wi-Fi."
+      ],
+      "manifests": {
+        "2432s024": "manifest-2432s024.json",
+        "ili9341": "manifest.json",
+        "st7789": "manifest-st7789.json",
+        "2432s032": "manifest-2432s032.json",
+        "3248s035": "manifest-3248s035.json",
+        "8048s043": "manifest-8048s043.json",
+        "8048s050": "manifest-8048s050.json",
+        "8048s070": "manifest-8048s070.json"
+      }
+    },
+    {
       "version": "2.0.2",
       "notes": [
         "Fixed Direct GT7 setup after a factory reset or a canceled Wi-Fi setup. The setup QR code stays available until Wi-Fi connects or setup is canceled.",
@@ -44,82 +64,6 @@
       "manifests": {
         "ili9341": "versions/1.9.1/manifest-ili9341.json",
         "st7789": "versions/1.9.1/manifest-st7789.json"
-      }
-    },
-    {
-      "version": "1.9.0",
-      "notes": [
-        "Added the Endurance dashboard theme, optimized for at-a-glance race telemetry with shift lights, a central gear display, lap timing, tyre temperatures, pedal inputs and fuel strategy."
-      ],
-      "manifests": {
-        "ili9341": "versions/1.9.0/manifest-ili9341.json",
-        "st7789": "versions/1.9.0/manifest-st7789.json"
-      }
-    },
-    {
-      "version": "1.8.0",
-      "notes": [
-        "Added EV detection from GT7 fuel-capacity telemetry across all six dashboard themes.",
-        "Added compact whole-number EV energy display and vehicle-aware FUEL or EV labels.",
-        "Added EV visual energy gauges while keeping remaining-lap estimates disabled for electric vehicles.",
-        "Separated EV classification from energy-value validation to prevent transient telemetry from showing the wrong powertrain label."
-      ],
-      "manifests": {
-        "ili9341": "versions/1.8.0/manifest-ili9341.json",
-        "st7789": "versions/1.8.0/manifest-st7789.json"
-      }
-    },
-    {
-      "version": "1.7.3",
-      "notes": [
-        "Added the Pocket dashboard theme with a Game Boy-inspired pixel interface optimized for 320 x 240 displays.",
-        "Added telemetry-driven pixel RPM, timing, fuel-level, ABS and TCS indicators, with isolated redraws for stable updates.",
-        "Added a persistent idle-screen Touch Setup flow for correcting 0, 90, 180 or 270 degree touch orientation.",
-        "Improved shared dashboard icon rendering and refined fuel-pump placement across Pocket, GT3 and Mono themes."
-      ],
-      "manifests": {
-        "ili9341": "versions/1.7.3/manifest-ili9341.json",
-        "st7789": "versions/1.7.3/manifest-st7789.json"
-      }
-    },
-    {
-      "version": "1.6.0",
-      "notes": [
-        "Added the Mono dashboard theme with a minimalist black-and-white digital instrument layout.",
-        "Added a segmented monochrome shift-light, dynamic GT7 alert marker and shift-warning pulse.",
-        "Refined Mono timing, position, lap, delta, fuel, remaining-lap, tyre, pedal and driving-aid presentation for 320 x 240 displays.",
-        "Improved Classic dashboard recovery when a temporary sprite allocation fails after switching themes."
-      ],
-      "manifests": {
-        "ili9341": "versions/1.6.0/manifest-ili9341.json",
-        "st7789": "versions/1.6.0/manifest-st7789.json"
-      }
-    },
-    {
-      "version": "1.5.0",
-      "notes": [
-        "Redesigned Theme Selection with live renderer previews and fixed mock telemetry data.",
-        "Added looping theme navigation, compact applied/preview indicators, and persistent Apply or non-destructive Cancel actions.",
-        "Added a full-screen theme preview with a clear tap-to-return control.",
-        "Centralized the theme catalog and decoupled Classic and GT3 renderers from live telemetry for easier future theme expansion.",
-        "Kept heartbeat, UDP telemetry, discovery, Wi-Fi and sleep handling independent from theme preview rendering."
-      ],
-      "manifests": {
-        "ili9341": "versions/1.5.0/manifest-ili9341.json",
-        "st7789": "versions/1.5.0/manifest-st7789.json"
-      }
-    },
-    {
-      "version": "1.4.2",
-      "notes": [
-        "Improved Radar theme readability with larger lap, position, fuel, remaining-lap and delta values.",
-        "Refined Radar lap formatting with compact spacing around the separator.",
-        "Improved Retro theme readability with larger current time, fuel, remaining-lap, lap and position values.",
-        "Adjusted Retro current-time and delta placement to prevent overlap."
-      ],
-      "manifests": {
-        "ili9341": "versions/1.4.2/manifest-ili9341.json",
-        "st7789": "versions/1.4.2/manifest-st7789.json"
       }
     }
   ]

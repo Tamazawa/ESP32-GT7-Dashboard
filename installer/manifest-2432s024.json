@@ -1,0 +1,29 @@
+{
+  "name": "ESP32 GT7 Dashboard (2.4\" ESP32-2432S024)",
+  "version": "2.1.0",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "firmware/bootloader.bin",
+          "offset": 4096
+        },
+        {
+          "path": "firmware/partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "firmware/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "firmware/firmware-2432s024.bin",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}

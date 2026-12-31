@@ -1,0 +1,29 @@
+{
+  "name": "ESP32 GT7 Dashboard (4.3\" ESP32-8048S043)",
+  "version": "2.1.0",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "firmware/s3-bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "firmware/s3-partitions.bin",
+          "offset": 32768
+        },
+        {
+          "path": "firmware/boot_app0.bin",
+          "offset": 57344
+        },
+        {
+          "path": "firmware/firmware-8048s043.bin",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}
