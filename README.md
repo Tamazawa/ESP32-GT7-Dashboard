@@ -45,3 +45,14 @@ The 4.3, 5 and 7-inch builds expect the capacitive (C) version with a GT911 touc
 
 [Original README](https://github.com/caa1211/esp32-gt7-dashboard) | [繁體中文](README.zh-TW.md)
 
+## Credits
+
+- [caa1211/esp32-gt7-dashboard](https://github.com/caa1211/esp32-gt7-dashboard): original project. [Support the author on Ko-fi](https://ko-fi.com/caa1211)
+- [SIMHUB ESP32 SUNTON Screen](https://github.com/1achy/https---github.com-1achy-SIMHUB-ESP32---SUNTON-screen)
+- [gt7-udp](https://github.com/MacManley/gt7-udp)
+- [WiFiManager](https://github.com/tzapu/WiFiManager)
+
+## License
+
+This project is released under the MIT License.
+
