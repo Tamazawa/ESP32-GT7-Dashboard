@@ -1,6 +1,6 @@
 {
   "name": "ESP32 GT7 Dashboard (2.4\" ESP32-2432S024)",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,
   "builds": [

@@ -30,7 +30,7 @@
   <img src="photos/delta.png" width="900" alt="DELTA theme on a 2.8-inch screen, ahead of and behind the fastest lap">
 </p>
 
-GT7 does not send a live delta, so the dashboard works it out. It remembers the track position and time of your fastest full lap since you chose the car, and compares you at the same point of the track. The value appears after one full lap, and a restart of the board clears it. With SimHub, the themes show the last lap against the best lap instead.
+GT7 does not send a live delta, so the dashboard works it out. It remembers the track position and time of your fastest full lap since you chose the car, and compares you at the same point of the track. Laps that the game does not accept, for example with a cut corner in a time trial, are not used. The value appears after one valid full lap (in a race after the second lap), and a restart of the board clears it. With SimHub, the themes show the last lap against the best lap instead.
 
 <p align="center">
   <img src="photos/halo.png" width="900" alt="HALO theme on a 2.8-inch screen and on a 7-inch screen">
@@ -61,7 +61,7 @@ The original RETRO and POCKET themes are not included in this fork.
 | 5" | ESP32-8048S050 | `esp32s3-8048s050` | Tested only in emulator |
 | 7" | ESP32-8048S070 | `esp32s3-8048s070` | Tested only in emulator |
 
-Every build starts in [Espressif's emulator](https://github.com/espressif/esp-emulator). Both 2.8-inch boards are also confirmed on real hardware with version 2.1.0. The shift points and the updates over Wi-Fi, new in 2.2.0, have only been tested in the emulator on ESP32. The other sizes are tested only in the emulator. On those boards the display colours, orientation and touch are unverified. Please open an issue with your board name and a photo if something is wrong.
+Every build starts in [Espressif's emulator](https://github.com/espressif/esp-emulator). Both 2.8-inch boards are also confirmed on real hardware with version 2.1.0. The shift points and the updates over Wi-Fi, new since 2.2.0, have only been tested in the emulator on ESP32. The other sizes are tested only in the emulator. On those boards the display colours, orientation and touch are unverified. Please open an issue with your board name and a photo if something is wrong.
 
 The 4.3, 5 and 7-inch builds expect the capacitive (C) version with a GT911 touch controller. The 2.4, 3.2 and 3.5-inch builds detect resistive or capacitive touch at start-up.
 

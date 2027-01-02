@@ -6,6 +6,10 @@
 // lap time, but no delta. The fastest complete lap seen so far is stored as a
 // list of positions and times; the current position is projected on that line
 // and the two lap times are compared there. Memory use is fixed.
+//
+// GT7 does not mark invalid laps (track limits in a time trial), but it never makes
+// one the best lap. So a lap faster than the best lap of the game only becomes the
+// reference once the game takes it as best lap, which can be a moment after the line.
 class LiveDelta
 {
 public:
@@ -13,7 +17,7 @@ public:
 	{
 		referenceCount = 0;
 		recordCount = 0;
-		recording = active = located = false;
+		recording = active = located = pending = false;
 		lap = -1; car = 0; hadBest = false;
 	}
 
@@ -34,15 +38,17 @@ public:
 		hadBest = bestLap > 0;
 		if (lapTime < 0 || lapCount < 1)
 		{
-			active = located = recording = false;
+			active = located = recording = pending = false;
 			lap = lapCount;
+			lastBefore = lastLap;
 			return;
 		}
 
 		if (!active || lapCount != lap || lapTime < previousTime)
 		{
 			const bool next = active && lapCount == lap + 1;
-			if (next && recording) finishLap(x, z, lastLap);
+			pending = false;
+			if (next && recording) finishLap(x, z);
 			startLap(x, z, lapTime, next || lapTime < 500);
 			lap = lapCount;
 		}
@@ -54,6 +60,8 @@ public:
 				recording = located = searching = false;
 		}
 		previousX = x; previousZ = z; previousTime = lapTime;
+		if (pending) decide(x, z, lapTime, lastLap, bestLap);
+		if (!pending) lastBefore = lastLap;
 		if (recording) record(x, z, lapTime);
 		compare(x, z, lapTime);
 	}
@@ -63,6 +71,13 @@ private:
 	static constexpr float UNIT = 0.5f;         // metres per stored step
 	static constexpr float MAX_OFFSET = 30.0f;  // metres from the reference line
 	struct Point { int16_t x, z; uint32_t time; };
+
+	// The start of the next lap, while it is not decided what happens to the last one.
+	static constexpr int START = 64, DECIDE_MS = 6000;
+	struct { float x, z; int32_t time; } start[START];
+	bool pending = false, pendingOther = false;
+	int startCount = 0, pendingCount = 0;
+	int32_t pendingDuration = 0, lastBefore = 0;
 
 	Point buffers[2][CAPACITY];
 	int referenceBuffer = 0, referenceCount = 0, recordCount = 0;
@@ -82,10 +97,9 @@ private:
 	{
 		active = true;
 		recording = complete;
-		recordCount = 0;
+		recordCount = startCount = 0;
 		spacing = 10.0f;
-		originX[!referenceBuffer] = x;
-		originZ[!referenceBuffer] = z;
+		if (!pending) { originX[!referenceBuffer] = x; originZ[!referenceBuffer] = z; }
 		cursor = 0;
 		located = false;
 		// Without a known starting point a position could match the wrong part
@@ -105,6 +119,12 @@ private:
 
 	void record(float x, float z, int32_t time)
 	{
+		if (pending)
+		{
+			if (startCount && distance(x - start[startCount - 1].x, z - start[startCount - 1].z) < spacing) return;
+			start[startCount++] = {x, z, time}; // decide() ends this before it is full
+			return;
+		}
 		const int b = !referenceBuffer;
 		if (recordCount)
 		{
@@ -122,18 +142,46 @@ private:
 		store(x, z, time);
 	}
 
-	void finishLap(float x, float z, int32_t lastLap)
+	void finishLap(float x, float z)
 	{
-		// The official time can arrive a few packets late, so check it first.
-		int32_t duration = previousTime + 16;
-		if (lastLap > 0 && lastLap - duration < 1500 && duration - lastLap < 1500) duration = lastLap;
-		store(x, z, duration);
+		pendingDuration = previousTime + 16;
+		store(x, z, pendingDuration);
 		if (!recording || recordCount < 10) return;
-		const bool otherCircuit = compared > 0 && matched < compared / 2;
-		if (hasReference() && !otherCircuit && duration >= referenceDuration) return;
-		referenceBuffer = !referenceBuffer;
-		referenceCount = recordCount;
-		referenceDuration = duration;
+		pending = true;
+		pendingCount = recordCount;
+		pendingOther = compared > 0 && matched < compared / 2; // another circuit
+	}
+
+	void decide(float x, float z, int32_t lapTime, int32_t lastLap, int32_t bestLap)
+	{
+		const bool late = lapTime > DECIDE_MS || startCount >= START - 1;
+		// The time of the finished lap can arrive a few packets after the lap number. Two laps
+		// of exactly the same time look like a time that has not arrived, until it is late.
+		const int32_t off = lastLap - pendingDuration;
+		const bool known = lastLap > 0 && off < 1500 && off > -1500 && (lastLap != lastBefore || late);
+		const bool best = known && bestLap == lastLap;
+		const bool slower = known && bestLap > 0 && lastLap > bestLap; // no shortcut made it the fastest
+		const bool untimed = late && lastLap <= 0 && bestLap <= 0;     // the game gives no lap times
+		if (!best && !slower && !untimed && !late) return;
+		pending = false;
+		if (known) pendingDuration = lastLap;
+		const bool same = hasReference() && !pendingOther && pendingDuration == referenceDuration;
+		if ((best && !same) || ((slower || untimed) &&
+			(!hasReference() || pendingOther || pendingDuration < referenceDuration)))
+		{
+			buffers[!referenceBuffer][pendingCount - 1].time = pendingDuration;
+			referenceBuffer = !referenceBuffer;
+			referenceCount = pendingCount;
+			referenceDuration = pendingDuration;
+			// Continue at the same place on the new line.
+			cursor = 0;
+			while (cursor < referenceCount - 2 &&
+				buffers[referenceBuffer][cursor + 1].time < static_cast<uint32_t>(lapTime)) ++cursor;
+		}
+		recordCount = 0;
+		originX[!referenceBuffer] = startCount ? start[0].x : x;
+		originZ[!referenceBuffer] = startCount ? start[0].z : z;
+		for (int i = 0; i < startCount && recording; ++i) store(start[i].x, start[i].z, start[i].time);
 	}
 
 	void compare(float x, float z, int32_t time)

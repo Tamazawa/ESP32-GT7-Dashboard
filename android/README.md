@@ -14,7 +14,7 @@ A live Gran Turismo 7 dashboard on your Android phone or tablet. The app reads t
 
 - Eight dashboards: Wide, GT3, Classic, Radar, Mono, Endurance, Halo and Delta
 - Six backgrounds, or a picture from your phone
-- Live delta to your fastest lap in every dashboard, shown after one full lap
+- Live delta to your fastest lap in every dashboard, shown after one valid full lap (in a race after the second). Laps that the game does not accept, such as a cut corner in a time trial, are not used
 - Full-screen red flash 400 RPM before the rev limit of each car, adjustable from 200 to 1000 RPM or off. The limiter is measured the first time you hold full throttle against it, then remembered for that car
 - Optimal shift points: the flash starts when the next gear begins to pull harder, for each gear of your car. Choose **Optimal shift point** under **Revlim flash**, then use every gear for two or three laps and hold full throttle up to the limiter on the straights
 - Checks for new versions once a day
@@ -72,7 +72,7 @@ Dashboard za Gran Turismo 7 na telefonu ali tablici Android. Aplikacija bere tel
 
 - Osem dashboardov: Wide, GT3, Classic, Radar, Mono, Endurance, Halo in Delta
 - Šest ozadij ali tvoja slika s telefona
-- Živa razlika do najhitrejšega kroga v vseh dashboardih, po prvem celem krogu
+- Živa razlika do najhitrejšega kroga v vseh dashboardih, po prvem veljavnem celem krogu (na dirki po drugem). Krogi, ki jih igra ne prizna, npr. sekanje v Time Trialu, se ne upoštevajo
 - Rdeče utripanje celega zaslona 400 obratov pred rev limitom vsakega avta, nastavljivo od 200 do 1000 obratov ali izklopljeno. Omejevalnik se izmeri, ko prvič držiš poln plin do konca, nato si ga aplikacija zapomni za ta avto
 - Optimalne točke prestavljanja: utripati začne, ko naslednja prestava potegne bolje, za vsako prestavo tvojega avta. V meniju **Revlim utripanje** izberi **Optimalna točka prestavljanja**, nato dva do tri kroge uporabljaj vse prestave in na ravninah drži poln plin do omejevalnika
 - Enkrat na dan preveri, ali je na voljo nova verzija

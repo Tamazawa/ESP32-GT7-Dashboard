@@ -6,6 +6,10 @@ import java.util.Locale;
  * Live lap delta. GT7 sends the position of the car and the current lap time, but no delta.
  * The fastest full lap seen so far is stored as positions and times; the current position is
  * projected on that line and the two lap times are compared there. Same method as on the ESP32.
+ *
+ * GT7 does not mark invalid laps (track limits in a time trial), but it never makes one the best lap.
+ * So a lap faster than the best lap of the game only becomes the reference once the game takes it as
+ * best lap, which can be a moment after the line.
  */
 final class LiveDelta {
     private static final int CAPACITY = 1200;
@@ -16,6 +20,12 @@ final class LiveDelta {
     private int reference, recorded, referenceDuration, car, previousTime, cursor, compared, matched, delta;
     private int lap = -1;
     private float spacing, previousX, previousZ;
+    /** The start of the next lap, while it is not decided what happens to the last one. */
+    private static final int START = 64, DECIDE_MS = 6000;
+    private final float[] sx = new float[START], sz = new float[START];
+    private final int[] st = new int[START];
+    private boolean pending, pendingOther;
+    private int startCount, pendingCount, pendingDuration, lastBefore;
     private boolean recording, active, located, searching, hadBest;
 
     /** Two decimals below ten seconds, one above, so the width stays the same. */
@@ -30,7 +40,7 @@ final class LiveDelta {
     void reset() {
         reference = recorded = car = 0;
         lap = -1;
-        recording = active = located = searching = hadBest = false;
+        recording = active = located = searching = hadBest = pending = false;
     }
 
     void update(float x, float z, int lapTime, int lapCount, int lastLap, int bestLap, int carCode) {
@@ -39,24 +49,28 @@ final class LiveDelta {
         if (carCode != car || hadBest && bestLap <= 0) { reset(); car = carCode; }
         hadBest = bestLap > 0;
         if (lapTime < 0 || lapCount < 1) {
-            active = located = recording = false;
+            active = located = recording = pending = false;
             lap = lapCount;
+            lastBefore = lastLap;
             return;
         }
         if (!active || lapCount != lap || lapTime < previousTime) {
             boolean next = active && lapCount == lap + 1;
-            if (next && recording) finish(x, z, lastLap);
+            pending = false;
+            if (next && recording) finish(x, z);
             boolean complete = next || lapTime < 500;
             active = true;
             // Without a known starting point a position could match the wrong place.
             recording = searching = complete;
-            recorded = cursor = compared = matched = 0;
+            recorded = startCount = cursor = compared = matched = 0;
             spacing = 10;
             lap = lapCount;
         } else if (Math.hypot(x - previousX, z - previousZ) > 60 + .15f * (lapTime - previousTime)) {
             recording = searching = false; // moved faster than any car, for example by a retry
         }
         previousX = x; previousZ = z; previousTime = lapTime;
+        if (pending) decide(lapTime, lastLap, bestLap);
+        if (!pending) lastBefore = lastLap;
         if (recording) record(x, z, lapTime);
         compare(x, z, lapTime);
     }
@@ -64,6 +78,11 @@ final class LiveDelta {
     private void store(float x, float z, int time) { nx[recorded] = x; nz[recorded] = z; nt[recorded++] = time; }
 
     private void record(float x, float z, int time) {
+        if (pending) {
+            if (startCount > 0 && Math.hypot(x - sx[startCount - 1], z - sz[startCount - 1]) < spacing) return;
+            sx[startCount] = x; sz[startCount] = z; st[startCount++] = time; // decide() ends this before it is full
+            return;
+        }
         if (recorded > 0 && Math.hypot(x - nx[recorded - 1], z - nz[recorded - 1]) < spacing) return;
         if (recorded >= CAPACITY - 1) { // one place stays free for the finish line
             int n = 0;
@@ -74,18 +93,39 @@ final class LiveDelta {
         store(x, z, time);
     }
 
-    private void finish(float x, float z, int lastLap) {
-        int duration = previousTime + 16;
-        if (lastLap > 0 && Math.abs(lastLap - duration) < 1500) duration = lastLap;
-        store(x, z, duration);
+    private void finish(float x, float z) {
+        pendingDuration = previousTime + 16;
+        store(x, z, pendingDuration);
         if (recorded < 10) return;
-        boolean otherCircuit = compared > 0 && matched < compared / 2;
-        if (reference > 1 && !otherCircuit && duration >= referenceDuration) return;
-        float[] a = rx, b = rz; int[] c = rt;
-        rx = nx; rz = nz; rt = nt;
-        nx = a; nz = b; nt = c;
-        reference = recorded;
-        referenceDuration = duration;
+        pending = true;
+        pendingCount = recorded;
+        pendingOther = compared > 0 && matched < compared / 2; // another circuit
+    }
+
+    private void decide(int lapTime, int lastLap, int bestLap) {
+        boolean late = lapTime > DECIDE_MS || startCount >= START - 1;
+        // The time of the finished lap can arrive a few packets after the lap number. Two laps
+        // of exactly the same time look like a time that has not arrived, until it is late.
+        boolean known = lastLap > 0 && Math.abs(lastLap - pendingDuration) < 1500 && (lastLap != lastBefore || late);
+        boolean best = known && bestLap == lastLap;
+        boolean slower = known && bestLap > 0 && lastLap > bestLap; // no shortcut made it the fastest
+        boolean untimed = late && lastLap <= 0 && bestLap <= 0;     // the game gives no lap times
+        if (!best && !slower && !untimed && !late) return;
+        pending = false;
+        if (known) pendingDuration = lastLap;
+        boolean same = reference > 1 && !pendingOther && pendingDuration == referenceDuration;
+        if (best && !same || (slower || untimed) && (reference < 2 || pendingOther || pendingDuration < referenceDuration)) {
+            nt[pendingCount - 1] = pendingDuration;
+            float[] a = rx, b = rz; int[] c = rt;
+            rx = nx; rz = nz; rt = nt;
+            nx = a; nz = b; nt = c;
+            reference = pendingCount;
+            referenceDuration = pendingDuration;
+            cursor = 0; // continue at the same place on the new line
+            while (cursor < reference - 2 && rt[cursor + 1] < lapTime) cursor++;
+        }
+        recorded = 0;
+        for (int i = 0; i < startCount && recording; i++) store(sx[i], sz[i], st[i]);
     }
 
     private void compare(float x, float z, int time) {

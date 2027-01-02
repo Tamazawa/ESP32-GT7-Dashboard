@@ -24,16 +24,18 @@ static double progress(const Lap &l, double t) { const double u = t / l.seconds;
 static double timeAt(const Lap &l, double s) { double a = 0, b = l.seconds; for (int i = 0; i < 50; ++i) { double m = (a + b) / 2; (progress(l, m) < s ? a : b) = m; } return a; }
 
 static double worst; static int shown, total;
-static void drive(const Track &t, const Lap &l, int lap, int last, int best, int car, const Lap *ref, double side = 0, double until = 1e9)
+static void drive(const Track &t, const Lap &l, int lap, int last, int best, int car, const Lap *ref, double side = 0, double until = 1e9,
+	int lastOld = -2, int bestOld = -2, double lastDelay = 0, double bestDelay = 0)
 {
 	worst = 0; shown = total = 0;
 	for (double s = .004; s < l.seconds && s < until; s += 1 / 60.0)
 	{
 		float x, z; const double p = progress(l, s); at(t, p, side * sin(p * 40), x, z);
-		d.update(x, z, (int)(s * 1000), lap, last, best, car); ++total;
+		d.update(x, z, (int)(s * 1000), lap,
+			lastOld > -2 && s < lastDelay ? lastOld : last, bestOld > -2 && s < bestDelay ? bestOld : best, car); ++total;
 		if (!d.valid()) continue;
 		++shown;
-		if (ref) { const double e = fabs(d.milliseconds() / 1000.0 - (s - timeAt(*ref, p))); if (e > worst) worst = e; }
+		if (ref && s >= bestDelay) { const double e = fabs(d.milliseconds() / 1000.0 - (s - timeAt(*ref, p))); if (e > worst) worst = e; }
 	}
 }
 int main()
@@ -52,12 +54,33 @@ int main()
 		drive(t, slow, 1, 91000, 90000, 7, &fast, 0); CHECK(shown > total * .99 && worst < .06);
 		// another circuit with the same car: no delta for a lap, then a new reference
 		const Track other{t.size * 1.7f, 1 - t.shape};
-		drive(other, slow, 1, 92000, 90000, 7, nullptr); CHECK(shown < total / 4);
+		drive(other, slow, 1, 91000, 90000, 7, nullptr); CHECK(shown < total / 4);
 		drive(other, mid, 2, 92000, 90000, 7, &slow); CHECK(shown > total * .99 && worst < .06);
 		// another car, or a new session
-		drive(other, mid, 3, 91000, 90000, 8, nullptr); CHECK(shown == 0);
+		drive(other, mid, 3, 92000, 90000, 8, nullptr); CHECK(shown == 0);
 		drive(other, mid, 4, 91000, 90000, 8, &mid); CHECK(shown > total * .99);
 		drive(other, mid, 1, -1, -1, 8, nullptr); CHECK(shown == 0);
+	}
+	// Time trial. The game gives the time of every lap, but an invalid one never becomes the best lap.
+	for (double delay : {0.0, .05, 1.0, 4.0})
+	{
+		const Track t{800, 0}; const Lap cut{85, .003}, best{89, -.002};
+		d.reset();
+		drive(t, cut, 1, -1, -1, 7, nullptr);
+		drive(t, slow, 2, 85000, -1, 7, nullptr, 0, 1e9, -1, -1, delay, 0); CHECK(shown == 0);           // only an invalid lap so far
+		drive(t, cut, 3, 92000, 92000, 7, &slow, 0, 1e9, 85000, -1, delay / 2, delay); CHECK(shown > total * .9 && worst < .06);
+		drive(t, mid, 4, 85000, 92000, 7, &slow, 0, 1e9, 92000, 92000, delay, 0); CHECK(shown > total * .99 && worst < .06); // the shortcut is not used
+		drive(t, best, 5, 91000, 91000, 7, &mid, 0, 1e9, 85000, 92000, delay / 2, delay); CHECK(shown > total * .99 && worst < .06);
+		drive(t, mid, 6, 89000, 89000, 7, &best, 0, 1e9, 91000, 91000, 0, delay); CHECK(shown > total * .99 && worst < .06);
+		drive(t, mid, 7, 91000, 89000, 7, &best, 0, 1e9, 89000, 89000, delay, 0); CHECK(shown > total * .99 && worst < .06);
+		// a shortcut that is almost as fast as the best lap
+		const Lap near{88.9, .003};
+		drive(t, near, 8, 91000, 89000, 7, &best); CHECK(worst < .06);
+		drive(t, mid, 9, 88900, 89000, 7, &best, 0, 1e9, 91000, 89000, delay, 0); CHECK(shown > total * .99 && worst < .06);
+		// the best lap is from before the dashboard was switched on
+		d.reset();
+		drive(t, mid, 3, 95000, 89000, 7, nullptr);
+		drive(t, slow, 4, 91000, 89000, 7, &mid, 0, 1e9, 95000, 89000, delay, 0); CHECK(shown > total * .9);
 	}
 	d.reset(); d.update(0, 0, -1, 0, -1, -1, 1); CHECK(!d.valid());
 	d.update(NAN, 0, 5, 1, -1, -1, 1); CHECK(!d.valid());

@@ -1,8 +1,9 @@
 {
   "versions": [
     {
-      "version": "2.2.0",
+      "version": "2.2.1",
       "notes": [
+        "The live delta no longer compares with an invalid lap. In a time trial, a lap with a cut corner could become the reference when it was the fastest. Now a faster lap only counts once the game accepts it as your best lap. In a race the delta therefore starts after the second lap.",
         "Added optimal shift points: choose OPTIMAL SHIFT under REVLIM FLASH and the screen flashes when the next gear starts to pull harder. Measured for every gear while you drive, and remembered for the car.",
         "Added updates over Wi-Fi: DEVICE SETTINGS, CHECK FOR UPDATE. This version has to be installed by USB once; later ones do not.",
         "Hills and slipstreams are less often mistaken for the rev limiter.",
