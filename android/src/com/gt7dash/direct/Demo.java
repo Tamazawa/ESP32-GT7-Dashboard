@@ -20,7 +20,7 @@ final class Demo {
             s.rpm = s.rpmPercent * 88;
             s.redline = 89;
             s.rpmValid = true;
-            s.revLimit = false;
+            s.revLimit = s.exact = false;
             s.throttle = braking ? 0 : 100;
             s.throttleOut = braking ? 0 : 94;
             s.brake = braking ? 78 : 0;

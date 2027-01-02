@@ -16,7 +16,13 @@ public final class Telemetry {
     public int speed, rpm, rpmPercent, redline = 90, throttle, brake, throttleOut, brakeOut, fuelPercent = 100;
     /** Alert this many RPM below the rev limit of the car; 0 uses the alert RPM sent by the game. */
     public volatile int alertBefore = 400;
+    /** Alert at the best shift point of each gear instead. */
+    static final int OPTIMAL = 1;
     final RevLimit revLimiter = new RevLimit();
+    final ShiftPoint shift = new ShiftPoint();
+    private final float[] ratios = new float[8];
+    /** The alert follows revLimit alone, not the percentage of the RPM bar. */
+    public boolean exact;
     public boolean rpmValid, revLimit, abs, tcs, ev, fuelValid, onTrack, paused;
     public final float[] tyre = {Float.NaN, Float.NaN, Float.NaN, Float.NaN};
     public long lastPacketTime = -1;
@@ -61,6 +67,8 @@ public final class Telemetry {
         return true;
     }
 
+    private static int id(ByteBuffer b) { return b.getInt(112); }
+
     private void resetDerived() {
         resetFuel();
     }
@@ -77,8 +85,17 @@ public final class Telemetry {
         revLimiter.update(turns, g, (b.get(145) & 255) / 255f, b.getFloat(76), wheels,
             b.getFloat(244) > .1f || (b.getShort(142) & 2048) != 0, b.getInt(292), maxOk ? (int) max : 0, now);
         if (maxOk) { max = revLimiter.limit(); min = Math.min(min, max * .97f); }
-        boolean own = alertBefore > 0 && maxOk;
-        if (own) min = Math.max(max * .7f, max - alertBefore);
+        for (int i = 0; i < 8; i++) ratios[i] = b.getFloat(260 + i * 4);
+        boolean driving = (b.getShort(142) & 7) == 1; // on track, neither paused nor loading
+        float yaw = Math.abs(b.getFloat(48) * b.getFloat(76)); // sideways acceleration scrubs off speed
+        shift.update(id(b), turns, g, ratios, driving && (b.get(145) & 255) >= 250 && b.get(146) == 0 && b.getFloat(244) < .05f,
+            wheels > b.getFloat(76) * 1.08f || yaw > 3 || (b.getShort(142) & 2048) != 0, b.getFloat(76), b.getFloat(8),
+            b.getInt(292), maxOk ? b.getShort(138) : 0, maxOk ? (int) max : 0, now);
+        int before = alertBefore == OPTIMAL ? 400 : alertBefore;
+        exact = alertBefore == OPTIMAL && maxOk && shift.ready(g);
+        boolean own = before > 0 && maxOk;
+        if (own) min = Math.max(max * .7f, max - before);
+        if (exact) min = shift.point(g) > 0 ? shift.point(g) : max * .99f;
         rpmValid = maxOk && min > 0 && min < max;
         rpm = Math.max(0, Math.round(turns));
         rpmPercent = clamp((int) (turns / (maxOk ? max : 10000f) * 100f), 0, 100);
@@ -113,7 +130,7 @@ public final class Telemetry {
         int flags = b.getShort(142) & 0xFFFF;
         onTrack = (flags & 1) != 0;
         paused = (flags & 2) != 0;
-        revLimit = own ? turns >= min : (flags & 32) != 0;
+        revLimit = exact ? shift.flash() : own ? turns >= min : (flags & 32) != 0;
         tcs = (flags & 2048) != 0;
 
         // GT7 has no ABS flag: detect it from wheels turning slower than the car.

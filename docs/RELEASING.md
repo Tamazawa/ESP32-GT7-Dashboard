@@ -10,7 +10,7 @@ that value into the generated C++ header and both ESP Web Tools manifests.
 ## Flash layout
 
 The project uses the `esp32` and `esp32-st7789` PlatformIO environments, the classic
-`esp32doit-devkit-v1` board, Arduino framework, and `huge_app.csv` partition table.
+`esp32doit-devkit-v1` board, Arduino framework, and `partitions_4mb_ota.csv` partition table.
 PlatformIO's resolved upload metadata defines this flash layout:
 
 | Offset | Installer file | Local source |
@@ -23,7 +23,7 @@ PlatformIO's resolved upload metadata defines this flash layout:
 
 These offsets are not arbitrary: the ESP32 PlatformIO integration places the bootloader at
 `0x1000`, the partition table at `0x8000`, the OTA data initializer at `0xE000`, and the
-application at `0x10000`. The selected `huge_app.csv` confirms that the OTA data partition
+application at `0x10000`. The selected `partitions_4mb_ota.csv` confirms that the OTA data partition
 starts at `0xE000` and the first application partition starts at `0x10000`.
 
 Re-check PlatformIO's verbose upload command or resolved project metadata if the board,
@@ -201,3 +201,13 @@ with PlatformIO and copy `firmware.bin` to `installer/firmware/firmware-<board>.
 
 The ESP32-S3 bootloader is written at `0x0`, not `0x1000`. Update `version` in every
 `installer/manifest*.json` by hand for these boards.
+
+## Updates over Wi-Fi
+
+After the firmware and `android/GT7-Dashboard.apk` are final, sign the list of files that the boards and the app read:
+
+```
+node scripts/sign-update.mjs <private-key.pem>
+```
+
+Commit `installer/ota.txt` together with these files. Never commit the private key.

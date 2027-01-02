@@ -1,5 +1,7 @@
 ﻿#include "LiveDelta.h"
 #include "RevLimit.h"
+#include "ShiftPoint.h"
+#include "OtaUpdate.h"
 #include "TelemetrySource.h"
 #include "SimHubProtocol.h"
 #include "DashboardWiFiCredentials.h"
@@ -34,7 +36,6 @@ static constexpr uint8_t DASHBOARD_DISPLAY_ROTATION = 0;
 #include <Arduino.h>
 #include <Preferences.h>
 #include <map>
-#include <BleGamepad.h> // libreria bluetooth
 #include <GT7DerivedMetrics.h>
 #include "version.h"
 
@@ -256,8 +257,6 @@ std::map<String, int32_t> prevColor;
 
 // configuro ble per gamepad
 
-BleGamepad bleGamepad("ESP32 Touch Gamepad", "YourCompany", 100);
-BleGamepadConfiguration bleGamepadConfig;
 
 static void showWifiConnectionFailedScreen()
 {
@@ -286,6 +285,7 @@ private:
     LiveDelta liveDelta;
     uint32_t liveDeltaTime = 0;
     RevLimit revLimit;
+    ShiftPoint shiftPoint;
     bool gt7Dirty = false, simhubDirty = false;
     bool firstRun = false, networkChanged = true, gt7TransportReady = false;
     bool wifiConfigured = false;
@@ -315,22 +315,25 @@ private:
 	// RPM below the rev limit of the car at which the screen starts flashing.
 	static constexpr int SHIFT_ALERT_GAME = 0;
 	static constexpr int SHIFT_ALERT_OFF = -1;
+	static constexpr int SHIFT_ALERT_OPTIMAL = 1; // at the best shift point of each gear
 	static constexpr int SHIFT_ALERT_DEFAULT = 400;
 	int shiftAlertRpm = SHIFT_ALERT_DEFAULT;
 	float shiftAlertStart = 0; // 0: the game decides
+	bool shiftPointActive = false; // the alert follows shiftPoint alone
 
 	// Same choices and order as in the Android app.
-	static constexpr int SHIFT_ALERT_COUNT = 9;
+	static constexpr int SHIFT_ALERT_COUNT = 10;
 	static int shiftAlertChoice(int index)
 	{
 		static const int16_t choices[SHIFT_ALERT_COUNT] = {SHIFT_ALERT_OFF,
-			SHIFT_ALERT_GAME, 200, 300, 400, 500, 600, 800, 1000};
+			SHIFT_ALERT_OPTIMAL, SHIFT_ALERT_GAME, 200, 300, 400, 500, 600, 800, 1000};
 		return choices[index];
 	}
 
 	static String shiftAlertName(int alert)
 	{
 		if (alert == SHIFT_ALERT_OFF) return "OFF";
+		if (alert == SHIFT_ALERT_OPTIMAL) return "OPTIMAL SHIFT";
 		if (alert == SHIFT_ALERT_GAME) return "SET BY THE GAME";
 		return String(alert) + " RPM";
 	}
@@ -396,6 +399,7 @@ private:
 		ThemeSelection,
 		BackgroundSelection,
 		FlashSelection,
+		ShiftPoints,
 		DeviceSettings,
 		InitialTouch,
 		ConnectionChoice,
@@ -622,6 +626,9 @@ private:
 		if (dashboardPreferencesReady &&
 			dashboardPreferences.getBytesLength("revLimits") == sizeof(revLimit.entries))
 			dashboardPreferences.getBytes("revLimits", revLimit.entries, sizeof(revLimit.entries));
+		if (dashboardPreferencesReady &&
+			dashboardPreferences.getBytesLength("shiftPoints") == sizeof(shiftPoint.stored))
+			dashboardPreferences.getBytes("shiftPoints", shiftPoint.stored, sizeof(shiftPoint.stored));
 
 		activeDashboardTheme = isValidDashboardTheme(storedTheme)
 			? static_cast<DashboardTheme>(storedTheme)
@@ -761,6 +768,97 @@ public:
 
 	*/
 
+	void drawUpdateScreen(const String &line, const String &detail, const char *left, const char *right)
+	{
+		tft.fillScreen(TFT_BLACK);
+		tft.fillSides(TFT_BLACK);
+		tft.setTextPadding(0);
+		tft.setTextDatum(MC_DATUM);
+		tft.setTextColor(TFT_WHITE, TFT_BLACK);
+		tft.drawString("SOFTWARE UPDATE", X_CENTER, 28, 4);
+		tft.drawString(line, X_CENTER, 84, 2);
+		tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+		tft.drawString(detail, X_CENTER, 112, 2);
+		if (left) drawSettingsButton(25, 180, 125, 42, left, false);
+		if (right) drawSettingsButton(170, 180, 125, 42, right, false);
+		tft.setTextDatum(TL_DATUM);
+	}
+
+	void presentUpdateScreen()
+	{
+#if defined(DISPLAY_PANEL_800X480)
+		presentDisplay();
+#endif
+	}
+
+	// Waits for a complete tap on one of the two buttons of the update screen.
+	int updateButton()
+	{
+		int pressed = 0;
+		bool touching = true; // the finger may still be down
+		for (;;)
+		{
+			presentUpdateScreen();
+			uint16_t x = 0, y = 0;
+			if (tft.getTouch(&x, &y))
+			{
+				applyTouchRotation(x, y, touchRotation, touchX, touchY);
+				if (!touching)
+					pressed = touchInside(25, 180, 125, 42) ? 1 : touchInside(170, 180, 125, 42) ? 2 : 0;
+				touching = true;
+			}
+			else
+			{
+				if (pressed) return pressed;
+				touching = false;
+			}
+			delay(20);
+		}
+	}
+
+	// Runs instead of the dashboard after CHECK FOR UPDATE and always ends with a restart.
+	void runSoftwareUpdate()
+	{
+		static OtaUpdate ota;
+		const String current = String("This version: ") + GT7_DASH_VERSION;
+		drawUpdateScreen("Checking for a new version...", current, nullptr, nullptr);
+		ota.check();
+		while (ota.state == OtaUpdate::State::Busy) { presentUpdateScreen(); delay(20); }
+		if (ota.state == OtaUpdate::State::Available)
+		{
+			drawUpdateScreen(String("New version: ") + ota.newVersion(), current, "CANCEL", "INSTALL");
+			if (updateButton() == 2)
+			{
+				drawUpdateScreen(String("Installing ") + ota.newVersion(), "Do not switch off the power", nullptr, nullptr);
+				tft.drawRect(29, 149, 262, 20, TFT_LIGHTGREY);
+				ota.install();
+				while (ota.state == OtaUpdate::State::Installing)
+				{
+					tft.fillRect(31, 151, 258 * ota.progress / 100, 16, tft.color565(38, 126, 150));
+					presentUpdateScreen();
+					delay(50);
+				}
+				if (ota.state == OtaUpdate::State::Done)
+				{
+					drawUpdateScreen("Update installed", "Restarting...", nullptr, nullptr);
+					presentUpdateScreen();
+					delay(1500);
+				}
+			}
+		}
+		else if (ota.state == OtaUpdate::State::UpToDate)
+		{
+			drawUpdateScreen("You have the newest version", current, nullptr, "OK");
+			while (updateButton() != 2) {}
+		}
+		if (ota.state == OtaUpdate::State::Failed)
+		{
+			drawUpdateScreen(ota.error, current, nullptr, "OK");
+			while (updateButton() != 2) {}
+		}
+		ESP.restart();
+	}
+
 	// Called when starting the arduino (setup method in main sketch)
 	void setup()
 	{
@@ -778,6 +876,11 @@ public:
 #if INCLUDE_GT7_WIFI
 		derivedMetrics.reset();
 #endif
+		if (dashboardPreferencesReady && dashboardPreferences.getUChar("update", 0))
+		{
+			dashboardPreferences.remove("update");
+			runSoftwareUpdate();
+		}
 
 		// bleGamepadConfig.setAutoReport(true); // in false non invia i comandi a windows
 		// bleGamepadConfig.setAxesMax(32760);
@@ -864,8 +967,21 @@ public:
 		// The alert starts the chosen number of RPM below the limiter, or where the
 		// game itself would start it.
 		const bool ownAlert = shiftAlertRpm > 0 && maxRpmValid;
-		const float redLineRpm = ownAlert
-			? max(maxRpm * 0.7f, maxRpm - shiftAlertRpm)
+		const uint16_t simulatorFlags = static_cast<uint16_t>(data.flags);
+		const ShiftPoint::Input shiftInput = {
+			data.packetId, rpm, currentGear, data.gearRatios,
+			(simulatorFlags & 7) == 1 && data.throttle >= 250 && data.brake == 0 && data.clutch < 0.05f,
+			wheelSpeed > data.speed * 1.08f || fabsf(data.angularVelocity[1] * data.speed) > 3.0f ||
+				(simulatorFlags & static_cast<uint16_t>(SimulatorFlags::TCSActive)) != 0,
+			data.speed, data.position[1], data.carCode,
+			maxRpmValid ? data.maxAlertRPM : 0, maxRpmValid ? static_cast<int>(maxRpm) : 0};
+		if (shiftPoint.update(shiftInput, millis())) saveShiftPoints();
+		shiftPointActive = shiftAlertRpm == SHIFT_ALERT_OPTIMAL && maxRpmValid && shiftPoint.ready(currentGear);
+		const int alertBefore = shiftAlertRpm == SHIFT_ALERT_OPTIMAL ? SHIFT_ALERT_DEFAULT : shiftAlertRpm;
+		const float redLineRpm = shiftPointActive
+			? (shiftPoint.point(currentGear) > 0 ? shiftPoint.point(currentGear) : maxRpm * 0.99f)
+			: ownAlert
+			? max(maxRpm * 0.7f, maxRpm - alertBefore)
 			: min(static_cast<float>(data.minAlertRPM), maxRpm * 0.97f);
 		shiftAlertStart = ownAlert ? redLineRpm : 0;
 
@@ -1038,7 +1154,8 @@ public:
 		state.revLimitAlertActive =
 			(flags & static_cast<uint16_t>(SimulatorFlags::RevLimiterBlinkAlertActive)) != 0;
 		// Exact RPM here; the percentage above is only good to about 100 RPM.
-		if (shiftAlertStart > 0 && state.rpmAlertRangeValid)
+		if (shiftPointActive) state.revLimitAlertActive = shiftPoint.flash();
+		else if (shiftAlertStart > 0 && state.rpmAlertRangeValid)
 			state.revLimitAlertActive = data.EngineRPM >= shiftAlertStart;
 
 		// GT7 flags bit 0嚗?頛???潸魚??擏??恍銝准?
@@ -1289,6 +1406,12 @@ public:
 	{
 		runLoop();
 #if defined(DISPLAY_PANEL_800X480)
+		static bool firmwareKept = false;
+		if (!firmwareKept && millis() > 8000)
+		{
+			firmwareKept = true;
+			OtaUpdate::keepThisFirmware();
+		}
 		presentDisplay();
 #endif
 	}
@@ -1609,11 +1732,14 @@ public:
 
 		drawWaitingConnectionSwitch(false);
 
+		tft.setTextColor(tft.color565(125, 130, 136), TFT_BLACK);
 		tft.drawCentreString(
-			String("v") + GT7_DASH_VERSION + "  |  by caa1211",
+			String("v") + GT7_DASH_VERSION + "  github.com/Tamazawa/ESP32-GT7-Dashboard",
 			SCREEN_WIDTH / 2,
-			SCREEN_HEIGHT - 12,
+			SCREEN_HEIGHT - 25,
 			1);
+		tft.drawCentreString("Based on the project by caa1211",
+			SCREEN_WIDTH / 2, SCREEN_HEIGHT - 12, 1);
 	}
 
 	void drawWaitingConnectionSwitch(bool pressed)
@@ -1970,13 +2096,52 @@ public:
 		drawSettingsButton(30, 44 + button * 38, 260, 33, label, pressed);
 	}
 
-	// Two columns of five, read from top to bottom; the last one is BACK.
+	void saveShiftPoints()
+	{
+		if (dashboardPreferencesReady)
+			dashboardPreferences.putBytes("shiftPoints", shiftPoint.stored, sizeof(shiftPoint.stored));
+	}
+
+	void drawShiftPoints(int pressedButton)
+	{
+		tft.setTextColor(TFT_WHITE, TFT_BLACK);
+		tft.drawString("SHIFT POINTS", X_CENTER, 22, 4);
+		const int gears = shiftPoint.gears();
+		tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+		if (shiftPoint.limit() <= 0 || gears < 2)
+			tft.drawString(gears == 1 ? "This car has one gear" : "Drive on the track first", X_CENTER, 100, 2);
+		else
+		{
+			tft.drawString("Limiter " + String(shiftPoint.limit()) + " RPM, measured " +
+				String(shiftPoint.percent()) + "%", X_CENTER, 50, 2);
+			tft.setTextDatum(ML_DATUM);
+			for (int g = 1; g < gears; ++g)
+			{
+				const int point = shiftPoint.point(g);
+				const bool ready = shiftPoint.ready(g);
+				tft.setTextColor(ready ? TFT_WHITE : TFT_DARKGREY, TFT_BLACK);
+				tft.drawString(String(g) + " > " + String(g + 1) + "   " +
+					(point <= 0 ? String("--") : ready ? String(point / 10 * 10)
+						: "about " + String(point / 50 * 50)),
+					g <= 4 ? 30 : 180, 78 + (g - 1) % 4 * 22, 2);
+			}
+			tft.setTextDatum(MC_DATUM);
+			tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+			tft.drawString("Drive 2-3 laps, full throttle up to the limiter", X_CENTER, 172, 1);
+			tft.drawString("on the straights, and use every gear", X_CENTER, 184, 1);
+		}
+		drawSettingsButton(10, 202, 145, 30, "MEASURE AGAIN", pressedButton == 0);
+		drawSettingsButton(165, 202, 145, 30, "BACK", pressedButton == 1);
+	}
+
+	// Two columns of six, read from top to bottom; the last two are SHIFT POINTS and BACK.
 	void drawFlashButton(int button, bool pressed)
 	{
-		const bool back = button == SHIFT_ALERT_COUNT;
-		drawSettingsButton(button < 5 ? 10 : 165, 44 + button % 5 * 38, 145, 33,
-			back ? String("BACK") : shiftAlertName(shiftAlertChoice(button)), pressed,
-			!back && shiftAlertChoice(button) == shiftAlertRpm);
+		const bool choice = button < SHIFT_ALERT_COUNT;
+		drawSettingsButton(button < 6 ? 10 : 165, 42 + button % 6 * 31, 145, 28,
+			choice ? shiftAlertName(shiftAlertChoice(button)) :
+				String(button == SHIFT_ALERT_COUNT ? "SHIFT POINTS" : "BACK"), pressed,
+			choice && shiftAlertChoice(button) == shiftAlertRpm);
 	}
 
 	void drawRevLimitLine()
@@ -2005,9 +2170,10 @@ public:
 		{
 			tft.setTextColor(TFT_WHITE, TFT_BLACK);
 			tft.drawString("REVLIM FLASH", X_CENTER, 22, 4);
-			for (int i = 0; i <= SHIFT_ALERT_COUNT; ++i) drawFlashButton(i, pressedButton == i);
+			for (int i = 0; i < SHIFT_ALERT_COUNT + 2; ++i) drawFlashButton(i, pressedButton == i);
 			drawRevLimitLine();
 		}
+		else if (settingsScreen == SettingsScreen::ShiftPoints) drawShiftPoints(pressedButton);
         else if (settingsScreen == SettingsScreen::InitialTouch) {
             tft.setTextColor(TFT_WHITE, TFT_BLACK);
             tft.drawString("TOUCH SETUP", X_CENTER, 34, 4);
@@ -2086,7 +2252,8 @@ public:
 			drawSettingsButton(165, 111, 135, 38, "SIMHUB USB", pressedButton == 3,
 				telemetry.mode == TelemetryMode::SimHub);
 			drawSettingsButton(20, 158, 280, 38, "RESET TO DEFAULT", pressedButton == 4, false, true);
-			drawSettingsButton(20, 204, 280, 28, "BACK", pressedButton == 5);
+			drawSettingsButton(20, 204, 135, 28, "CHECK FOR UPDATE", pressedButton == 6);
+			drawSettingsButton(165, 204, 135, 28, "BACK", pressedButton == 5);
 		}
 		else if (settingsScreen == SettingsScreen::ResetConfirmation)
 		{
@@ -2146,7 +2313,9 @@ public:
 			else if (button == 4)
 				drawSettingsButton(20, 158, 280, 38, "RESET TO DEFAULT", pressed, false, true);
 			else if (button == 5)
-				drawSettingsButton(20, 204, 280, 28, "BACK", pressed);
+				drawSettingsButton(165, 204, 135, 28, "BACK", pressed);
+			else if (button == 6)
+				drawSettingsButton(20, 204, 135, 28, "CHECK FOR UPDATE", pressed);
 		}
 		else if (settingsScreen == SettingsScreen::ResetConfirmation)
 		{
@@ -2310,8 +2479,13 @@ public:
 		}
 		else if (settingsScreen == SettingsScreen::FlashSelection)
 		{
-			for (int i = 0; i <= SHIFT_ALERT_COUNT; ++i)
-				if (touchInside(i < 5 ? 10 : 165, 44 + i % 5 * 38, 145, 33)) return i;
+			for (int i = 0; i < SHIFT_ALERT_COUNT + 2; ++i)
+				if (touchInside(i < 6 ? 10 : 165, 42 + i % 6 * 31, 145, 28)) return i;
+		}
+		else if (settingsScreen == SettingsScreen::ShiftPoints)
+		{
+			if (touchInside(10, 202, 145, 30)) return 0;
+			if (touchInside(165, 202, 145, 30)) return 1;
 		}
 		else if (previewing())
 		{
@@ -2330,7 +2504,8 @@ public:
 			if (touchInside(20, 111, 135, 38)) return 2;
 			if (touchInside(165, 111, 135, 38)) return 3;
 			if (touchInside(20, 158, 280, 38)) return 4;
-			if (touchInside(20, 204, 280, 28)) return 5;
+			if (touchInside(165, 204, 135, 28)) return 5;
+			if (touchInside(20, 204, 135, 28)) return 6;
 		}
 		else if (settingsScreen == SettingsScreen::ResetConfirmation)
 		{
@@ -2383,7 +2558,17 @@ public:
 		{
 			if (button >= 0 && button < SHIFT_ALERT_COUNT)
 				selectShiftAlert(shiftAlertChoice(button));
-			if (button >= 0) showSettingsScreen(SettingsScreen::Main);
+			if (button == SHIFT_ALERT_COUNT) showSettingsScreen(SettingsScreen::ShiftPoints);
+			else if (button >= 0) showSettingsScreen(SettingsScreen::Main);
+		}
+		else if (settingsScreen == SettingsScreen::ShiftPoints)
+		{
+			if (button == 0)
+			{
+				if (shiftPoint.reset()) saveShiftPoints();
+				showSettingsScreen(SettingsScreen::ShiftPoints);
+			}
+			else if (button == 1) showSettingsScreen(SettingsScreen::FlashSelection);
 		}
 		else if (previewing())
 		{
@@ -2462,6 +2647,12 @@ public:
 			else if (button == 3) selectConnection(TelemetryMode::SimHub);
 			else if (button == 4) showWifiResetConfirm();
 			else if (button == 5) showSettingsScreen(SettingsScreen::Main);
+			else if (button == 6 && dashboardPreferencesReady)
+			{
+				// After a restart nothing else uses the memory that a secure download needs.
+				dashboardPreferences.putUChar("update", 1);
+				ESP.restart();
+			}
 		}
         else if (settingsScreen == SettingsScreen::ResetConfirmation) {
             if (button == 1) {
@@ -2470,6 +2661,7 @@ public:
                 userBrightnessPercent = DEFAULT_BRIGHTNESS_PERCENT;
                 shiftAlertRpm = SHIFT_ALERT_DEFAULT;
                 revLimit = RevLimit();
+                shiftPoint = ShiftPoint();
                 touchRotation = pendingTouchRotation = TouchRotation::Deg0;
                 touchSetupRequired = true;
                 connectionChoiceCanCancel = false;

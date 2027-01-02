@@ -25,7 +25,7 @@ final class Dash {
     int background(Telemetry s, long now) {
         boolean power = s.throttle > 20;
         int threshold = s.redline - (alert ? HYSTERESIS : 0);
-        boolean active = flashEnabled && power && (s.revLimit || s.rpmValid && s.rpmPercent >= threshold);
+        boolean active = flashEnabled && power && (s.revLimit || !s.exact && s.rpmValid && s.rpmPercent >= threshold);
         if (active && !alert) alertStart = now;
         alert = active;
         return active && (now - alertStart) / FLASH_HALF_MS % 2 == 0 ? RED : BLACK;

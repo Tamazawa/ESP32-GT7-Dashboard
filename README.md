@@ -12,6 +12,8 @@
 ## What this fork adds
 
 - **Full-screen shift alert in every theme.** The whole screen flashes red from 400 RPM below the rev limit of the car you drive until you shift up. Change the distance under **SETTINGS**, **REVLIM FLASH**, from 200 to 1000 RPM, let the game decide, or turn the alert off. The rev limiter is measured the first time you hold full throttle against it and remembered for that car, because the maximum sent by the game is too high for some cars. It stays off while braking or coasting. With SimHub, the alert RPM comes from SimHub.
+- **Optimal shift points.** Choose **OPTIMAL SHIFT** under **REVLIM FLASH** and the screen flashes when the next gear starts to pull harder, for each gear of the car you drive. The dashboard measures the power curve while you drive: use every gear for two or three laps and hold full throttle up to the limiter on the straights. Until a gear is measured, the flash starts 400 RPM before the limiter. **SHIFT POINTS** shows the results.
+- **Updates over Wi-Fi.** Choose **DEVICE SETTINGS**, **CHECK FOR UPDATE**. Version 2.2.0 itself must be installed once by USB, with the web installer or the Windows installer.
 - **More screen sizes**, listed below.
 - **Backgrounds.** Six pictures that work with every theme. Tap the screen and choose **BACKGROUND**.
 - **Live delta in every theme.** You see the difference to your fastest lap while you drive, not only after the lap.
@@ -59,7 +61,7 @@ The original RETRO and POCKET themes are not included in this fork.
 | 5" | ESP32-8048S050 | `esp32s3-8048s050` | Tested only in emulator |
 | 7" | ESP32-8048S070 | `esp32s3-8048s070` | Tested only in emulator |
 
-Every build starts in [Espressif's emulator](https://github.com/espressif/esp-emulator). Both 2.8-inch boards are also confirmed on real hardware with version 2.1.0. The rev limiter measurement, new in 2.1.3, has only been tested in the emulator. The other sizes are tested only in the emulator. On those boards the display colours, orientation and touch are unverified. Please open an issue with your board name and a photo if something is wrong.
+Every build starts in [Espressif's emulator](https://github.com/espressif/esp-emulator). Both 2.8-inch boards are also confirmed on real hardware with version 2.1.0. The shift points and the updates over Wi-Fi, new in 2.2.0, have only been tested in the emulator on ESP32. The other sizes are tested only in the emulator. On those boards the display colours, orientation and touch are unverified. Please open an issue with your board name and a photo if something is wrong.
 
 The 4.3, 5 and 7-inch builds expect the capacitive (C) version with a GT911 touch controller. The 2.4, 3.2 and 3.5-inch builds detect resistive or capacitive touch at start-up.
 
@@ -72,6 +74,7 @@ The 4.3, 5 and 7-inch builds expect the capacitive (C) version with a GT911 touc
 ## Credits
 
 - [caa1211/esp32-gt7-dashboard](https://github.com/caa1211/esp32-gt7-dashboard): original project. [Support the author on Ko-fi](https://ko-fi.com/caa1211)
+- [theRTB/GT7ShiftTone](https://github.com/theRTB/GT7ShiftTone): its measured power curves were used to check the shift points, and it showed that GT7 sends wrong gear ratios for some cars
 - [SIMHUB ESP32 SUNTON Screen](https://github.com/1achy/https---github.com-1achy-SIMHUB-ESP32---SUNTON-screen)
 - [gt7-udp](https://github.com/MacManley/gt7-udp)
 - [WiFiManager](https://github.com/tzapu/WiFiManager)

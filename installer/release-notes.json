@@ -1,4 +1,11 @@
 {
+  "2.2.0": [
+    "Added optimal shift points: choose OPTIMAL SHIFT under REVLIM FLASH and the screen flashes when the next gear starts to pull harder. Measured for every gear while you drive, and remembered for the car.",
+    "Added updates over Wi-Fi: DEVICE SETTINGS, CHECK FOR UPDATE. This version has to be installed by USB once; later ones do not.",
+    "Hills and slipstreams are less often mistaken for the rev limiter.",
+    "The start screen shows the version and the address of this project.",
+    "Saved Wi-Fi, theme and touch settings stay when updating with Erase device off."
+  ],
   "2.1.3": [
     "The shift alert now uses the real rev limiter of each car. For some cars, such as the Scirocco, the game sends a maximum that the engine never reaches, so the alert did not start. The dashboard measures the limiter the first time you hold full throttle against it, then remembers it for that car, also after a restart. Until then it uses the maximum from the game.",
     "SETTINGS shows the limiter of the current car at the bottom and whether it was measured.",

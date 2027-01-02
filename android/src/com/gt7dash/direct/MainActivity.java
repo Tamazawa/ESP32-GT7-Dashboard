@@ -36,6 +36,23 @@ public final class MainActivity extends Activity {
             @Override public int load(int car, int gameMax) { return settings.getInt(key(car, gameMax), 0); }
             @Override public void save(int car, int gameMax, int limit) { settings.edit().putInt(key(car, gameMax), limit).apply(); }
         };
+        final SharedPreferences curves = getSharedPreferences("power", MODE_PRIVATE);
+        state.shift.store = new ShiftPoint.Store() {
+            private String key(int car, int gameMax) { return car + "_" + gameMax; }
+            @Override public float[] load(int car, int gameMax) {
+                String text = curves.getString(key(car, gameMax), null);
+                if (text == null) return null;
+                java.nio.ByteBuffer in = java.nio.ByteBuffer.wrap(android.util.Base64.decode(text, 0));
+                float[] data = new float[in.remaining() / 4];
+                in.asFloatBuffer().get(data);
+                return data;
+            }
+            @Override public void save(int car, int gameMax, float[] data) {
+                java.nio.ByteBuffer out = java.nio.ByteBuffer.allocate(data.length * 4);
+                out.asFloatBuffer().put(data);
+                curves.edit().putString(key(car, gameMax), android.util.Base64.encodeToString(out.array(), android.util.Base64.NO_WRAP)).apply();
+            }
+        };
         applyAlert(settings.getInt("alert", settings.getBoolean("flash", true) ? 400 : -1));
         int theme = settings.getInt("theme", 0);
         view.dash.theme = Dash.place(theme) >= 0 ? theme : 0;
@@ -48,6 +65,11 @@ public final class MainActivity extends Activity {
         });
         setContentView(view);
         if (!settings.contains("lang")) askLanguage();
+        long day = System.currentTimeMillis() / 86400000L;
+        if (settings.getLong("updateDay", 0) != day) {
+            settings.edit().putLong("updateDay", day).apply();
+            Updater.check(this, true);
+        }
     }
 
     @Override protected void onStart() {
@@ -59,6 +81,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         link.close();
+        synchronized (state) { state.shift.flush(); }
         super.onStop();
     }
 
@@ -81,6 +104,7 @@ public final class MainActivity extends Activity {
             Lang.t("Ozadje: ", "Background: ") + Backgrounds.names()[settings.getInt("background", 0)],
             Lang.t("Jezik / Language: ", "Language: ") + Lang.NAMES[Lang.index()],
             Lang.t("Naslov PS5: ", "PS5 address: ") + (ip.length() == 0 ? Lang.t("Samodejno", "Automatic") : ip),
+            Lang.t("O aplikaciji: ", "About: ") + Lang.t("verzija ", "version ") + Updater.version(this),
             Lang.t("Demo vožnja: ", "Demo drive: ") + (view.demo ? Lang.t("Ustavi", "Stop") : Lang.t("Zaženi", "Start"))};
         new AlertDialog.Builder(this).setTitle("GT7 Dashboard").setItems(items, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int which) {
@@ -89,15 +113,32 @@ public final class MainActivity extends Activity {
                 else if (which == 2) askBackground();
                 else if (which == 3) askLanguage();
                 else if (which == 4) askIp();
+                else if (which == 5) showAbout();
                 else view.setDemo(!view.demo);
             }
         }).setNegativeButton(Lang.t("Zapri", "Close"), null).show();
     }
 
-    /** -1 is off, 0 follows the game, otherwise RPM below the rev limit of the car. */
-    private static final int[] ALERTS = {-1, 0, 200, 300, 400, 500, 600, 800, 1000};
+    private void showAbout() {
+        new AlertDialog.Builder(this).setTitle("GT7 Dashboard " + Updater.version(this))
+            .setMessage(Lang.t("Brezplačen dashboard za Gran Turismo 7, za telefone Android in zaslone ESP32.\n\ngithub.com/Tamazawa/ESP32-GT7-Dashboard\n\nTemelji na projektu esp32-gt7-dashboard avtorja caa1211.",
+                "Free dashboard for Gran Turismo 7, for Android phones and ESP32 screens.\n\ngithub.com/Tamazawa/ESP32-GT7-Dashboard\n\nBased on esp32-gt7-dashboard by caa1211."))
+            .setPositiveButton(Lang.t("Preveri posodobitve", "Check for updates"), new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) { Updater.check(MainActivity.this, false); }
+            })
+            .setNeutralButton("GitHub", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Tamazawa/ESP32-GT7-Dashboard"))); }
+                    catch (ActivityNotFoundException e) { /* no browser */ }
+                }
+            }).setNegativeButton(Lang.t("Zapri", "Close"), null).show();
+    }
+
+    /** -1 is off, 1 the best shift point, 0 follows the game, otherwise RPM below the rev limit of the car. */
+    private static final int[] ALERTS = {-1, Telemetry.OPTIMAL, 0, 200, 300, 400, 500, 600, 800, 1000};
 
     private static String alertName(int alert) {
+        if (alert == Telemetry.OPTIMAL) return Lang.t("Optimalna točka prestavljanja", "Optimal shift point");
         return alert < 0 ? Lang.t("Izklopljeno", "Off") : alert == 0 ? Lang.t("Kot določi igra", "Set by the game")
             : alert + Lang.t(" obratov pred maksimumom", " RPM before the limit");
     }
@@ -122,7 +163,34 @@ public final class MainActivity extends Activity {
                     settings.edit().putInt("alert", ALERTS[which]).apply();
                     applyAlert(ALERTS[which]);
                     d.dismiss();
+                    if (ALERTS[which] == Telemetry.OPTIMAL) showShiftPoints();
                 }
+            }).setNeutralButton(Lang.t("Točke prestavljanja", "Shift points"), new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) { showShiftPoints(); }
+            }).setNegativeButton(Lang.t("Zapri", "Close"), null).show();
+    }
+
+    private void showShiftPoints() {
+        StringBuilder text = new StringBuilder();
+        synchronized (state) {
+            ShiftPoint s = state.shift;
+            if (s.limit() == 0) text.append(Lang.t("Zapelji na stezo, da aplikacija zazna avto.", "Drive on the track so the app can see the car."));
+            else {
+                text.append(Lang.t("Izmerjeno: ", "Measured: ")).append(s.percent()).append(" %\n")
+                    .append(Lang.t("Omejevalnik: ", "Limiter: ")).append(s.limit()).append(" RPM\n\n");
+                for (int g = 1; g < s.gears(); g++) {
+                    int p = s.point(g);
+                    text.append(g).append(" → ").append(g + 1).append(":  ")
+                        .append(p <= 0 ? Lang.t("še ni izmerjeno", "not measured yet") : s.ready(g) ? p / 10 * 10 + " RPM ± " + Math.max(10, s.spread(g) / 10 * 10)
+                            : Lang.t("še meri (približno ", "still measuring (about ") + p / 50 * 50 + ")").append('\n');
+                }
+                text.append('\n').append(Lang.t("Odpelji dva do tri kroge in vmes v 2., 3. in 4. prestavi na ravnini drži poln plin do omejevalnika. Dokler meri, utripa 400 obratov pred omejevalnikom.",
+                    "Drive two or three laps and on the straights hold full throttle up to the limiter in 2nd, 3rd and 4th gear. While measuring, the flash starts 400 RPM before the limiter."));
+            }
+        }
+        new AlertDialog.Builder(this).setTitle(Lang.t("Točke prestavljanja", "Shift points")).setMessage(text)
+            .setNeutralButton(Lang.t("Izmeri znova", "Measure again"), new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) { synchronized (state) { state.shift.reset(); } }
             }).setNegativeButton(Lang.t("Zapri", "Close"), null).show();
     }
 

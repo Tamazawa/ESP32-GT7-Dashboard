@@ -17,7 +17,7 @@
 		const int threshold = state.rpmRedLineSetting -
 			(shiftAlertActive ? SHIFT_ALERT_HYSTERESIS : 0);
 		const bool active = shiftAlertRpm != SHIFT_ALERT_OFF && power && (state.revLimitAlertActive ||
-			(state.rpmAlertRangeValid && state.rpmPercent >= threshold));
+			(!shiftPointActive && state.rpmAlertRangeValid && state.rpmPercent >= threshold));
 		if (active && !shiftAlertActive) shiftAlertStarted = millis();
 		shiftAlertActive = active;
 

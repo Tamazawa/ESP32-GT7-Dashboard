@@ -16,6 +16,8 @@ A live Gran Turismo 7 dashboard on your Android phone or tablet. The app reads t
 - Six backgrounds, or a picture from your phone
 - Live delta to your fastest lap in every dashboard, shown after one full lap
 - Full-screen red flash 400 RPM before the rev limit of each car, adjustable from 200 to 1000 RPM or off. The limiter is measured the first time you hold full throttle against it, then remembered for that car
+- Optimal shift points: the flash starts when the next gear begins to pull harder, for each gear of your car. Choose **Optimal shift point** under **Revlim flash**, then use every gear for two or three laps and hold full throttle up to the limiter on the straights
+- Checks for new versions once a day
 - Finds the PS5 by itself, or uses an IP address you enter
 - Menus in English and Slovenian
 - Demo drive for trying the dashboards without the game
@@ -30,13 +32,13 @@ You need Android 6.0 or later.
 4. Connect the phone to the same home network as the PS5.
 5. Start Gran Turismo 7 and drive onto the track.
 
-Install a new version over the old one to keep your settings.
+When a new version is available, the app offers to download and install it. You can also check under **About**. Your settings are kept.
 
 ## Use
 
 | Action | Result |
 | --- | --- |
-| Tap the screen | Opens the menu: dashboard, revlim flash, background, language, PS5 address, demo drive |
+| Tap the screen | Opens the menu: dashboard, revlim flash, background, language, PS5 address, about and updates, demo drive |
 | Swipe left or right | Switches to the next or previous dashboard |
 
 ## If the PS5 is not found
@@ -72,6 +74,8 @@ Dashboard za Gran Turismo 7 na telefonu ali tablici Android. Aplikacija bere tel
 - Šest ozadij ali tvoja slika s telefona
 - Živa razlika do najhitrejšega kroga v vseh dashboardih, po prvem celem krogu
 - Rdeče utripanje celega zaslona 400 obratov pred rev limitom vsakega avta, nastavljivo od 200 do 1000 obratov ali izklopljeno. Omejevalnik se izmeri, ko prvič držiš poln plin do konca, nato si ga aplikacija zapomni za ta avto
+- Optimalne točke prestavljanja: utripati začne, ko naslednja prestava potegne bolje, za vsako prestavo tvojega avta. V meniju **Revlim utripanje** izberi **Optimalna točka prestavljanja**, nato dva do tri kroge uporabljaj vse prestave in na ravninah drži poln plin do omejevalnika
+- Enkrat na dan preveri, ali je na voljo nova verzija
 - Samodejno iskanje PS5 ali ročni vnos naslova IP
 - Meniji v slovenščini in angleščini
 - Demo vožnja za preizkus brez igre
@@ -86,13 +90,13 @@ Potrebuješ Android 6.0 ali novejši.
 4. Telefon poveži v isto domače omrežje kot PS5.
 5. Zaženi Gran Turismo 7 in zapelji na progo.
 
-Novo različico namesti čez staro, da nastavitve ostanejo.
+Ko je na voljo nova verzija, ti aplikacija ponudi prenos in namestitev. Preveriš lahko tudi sam v oknu **O aplikaciji**. Nastavitve ostanejo.
 
 ## Uporaba
 
 | Dejanje | Kaj se zgodi |
 | --- | --- |
-| Tapneš zaslon | Odpre se meni: dashboard, revlim utripanje, ozadje, jezik, naslov PS5, demo vožnja |
+| Tapneš zaslon | Odpre se meni: dashboard, revlim utripanje, ozadje, jezik, naslov PS5, o aplikaciji in posodobitve, demo vožnja |
 | Podrsaš levo ali desno | Prikaže se naslednji ali prejšnji dashboard |
 
 ## Če aplikacija ne najde PS5

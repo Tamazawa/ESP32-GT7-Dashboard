@@ -18,6 +18,7 @@ final class DashView extends View implements Surface2D {
     private static final float CAP_HEIGHT = 0.711f; // Roboto Condensed
     final Dash dash = new Dash();
     final Telemetry live;
+    private final String version;
     private final Telemetry demoState = new Telemetry();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF box = new RectF();
@@ -86,6 +87,7 @@ final class DashView extends View implements Surface2D {
     DashView(Context context, Telemetry live) {
         super(context);
         this.live = live;
+        version = Updater.version(context);
         paint.setTypeface(Typeface.createFromAsset(context.getAssets(), "dash.ttf"));
     }
 
@@ -152,7 +154,9 @@ final class DashView extends View implements Surface2D {
             : l.problem == Link.NO_WIFI ? Lang.t("Telefon ni povezan na Wi-Fi", "Phone is not connected to Wi-Fi")
             : connected ? "PS5: " + l.consoleIp : l.localIp.length() > 0 ? Lang.t("Telefon: ", "Phone: ") + l.localIp : "";
         text(info, w / 2, 350, 18, CENTER, muted);
-        text(Lang.t("Tapni za izbiro dashboarda, nastavitve in demo", "Tap to choose a dashboard, settings and demo"), w / 2, 420, 18, CENTER, muted);
+        text(Lang.t("Tapni za izbiro dashboarda, nastavitve in demo", "Tap to choose a dashboard, settings and demo"), w / 2, 405, 18, CENTER, muted);
+        text("v" + version, 24, 456, 15, LEFT, muted);
+        text("github.com/Tamazawa/ESP32-GT7-Dashboard", w - 24, 456, 15, RIGHT, muted);
     }
 
     @Override public void rect(float x, float y, float w, float h, float radius, int color) {

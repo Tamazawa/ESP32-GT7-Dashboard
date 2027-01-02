@@ -46,7 +46,7 @@ final class RevLimit {
         above = measured > 0 && rpm > measured * 1.01f ? above + 1 : 0;
         if (above >= 3) { save(); return; }
         boolean stopped = now - time(0) >= 220 && rpm >= peak * .95f;
-        if (stopped && climb() >= gameMax * .04f && peak > measured + 20) save();
+        if (stopped && climb() >= gameMax * .05f && peak > measured + 20) save();
     }
 
     private void save() {

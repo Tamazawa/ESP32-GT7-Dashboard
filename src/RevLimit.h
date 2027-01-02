@@ -62,7 +62,7 @@ public:
 		if (above >= 3) return store(peak);
 
 		const bool stopped = now - step(0).time >= 220 && in.rpm >= peak * 0.95f;
-		if (!stopped || climb() < gameMax * 0.04f) return false;
+		if (!stopped || climb() < gameMax * 0.05f) return false;
 		return peak > measured + 20 ? store(peak) : false;
 	}
 
