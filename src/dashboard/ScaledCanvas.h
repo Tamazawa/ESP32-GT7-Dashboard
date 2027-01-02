@@ -10,7 +10,13 @@
 alignas(LGFX) static uint8_t panelStorage[sizeof(LGFX)];
 static LGFX &panel = *reinterpret_cast<LGFX *>(panelStorage);
 
-enum class ScreenTint : uint8_t { None, RedOnDark, RedOnLight };
+#include "ComposedPanel.h"
+
+// The native themes draw here, so they get the background picture as well.
+alignas(ComposedDisplay) static uint8_t nativeStorage[sizeof(ComposedDisplay)];
+static ComposedDisplay &nativeScreen = *reinterpret_cast<ComposedDisplay *>(nativeStorage);
+
+enum class ScreenTint : uint8_t { None, RedOnDark };
 
 class DashCanvas : public lgfx::LGFX_Sprite
 {
@@ -24,12 +30,15 @@ public:
 		panel.init();
 		panel.setRotation(0);
 		panel.fillScreen(TFT_BLACK);
+		new (nativeStorage) ComposedDisplay();
+		nativeScreen.init();
 		setPsram(true);
 		setColorDepth(16);
 		shadow = static_cast<uint16_t *>(ps_malloc(W * H * 2));
 		return createSprite(W, H) != nullptr && shadow != nullptr;
 	}
 	void setRotation(uint8_t) {}
+	void fillSides(uint16_t) {} // present() covers the whole panel
 	void setBrightness(uint8_t value) { panel.setBrightness(value); }
 
 	bool getTouch(uint16_t *x, uint16_t *y)
@@ -41,14 +50,18 @@ public:
 		return true;
 	}
 
-	// Side bars use the theme background so the picture fills the panel.
-	void present(bool force, ScreenTint tint, uint16_t background)
+	// "picture" shows the background behind everything that is black.
+	void present(bool force, ScreenTint tint, bool picture)
 	{
 		const uint16_t *source = static_cast<const uint16_t *>(getBuffer());
 		if (!source || !shadow) return;
-		if (tint != lastTint || background != lastBackground) force = true;
+		background.visible = picture && tint == ScreenTint::None;
+		const bool showing = background.showing();
+		if (tint != lastTint || showing != lastShowing ||
+			(showing && background.current() != lastPicture)) force = true;
 		lastTint = tint;
-		lastBackground = background;
+		lastShowing = showing;
+		lastPicture = background.current();
 
 		bool changed[H];
 		for (int y = 0; y < H; ++y)
@@ -58,9 +71,9 @@ public:
 		}
 		if (force)
 		{
-			const uint16_t bar = tinted(background, tint);
-			panel.fillRect(0, 0, OFFSET_X, 480, bar);
-			panel.fillRect(800 - OFFSET_X, 0, OFFSET_X, 480, bar);
+			const uint16_t bar = tinted(TFT_BLACK, tint);
+			Panel_Composed::fillDisplay(0, 0, OFFSET_X, 480, bar);
+			Panel_Composed::fillDisplay(800 - OFFSET_X, 0, OFFSET_X, 480, bar);
 		}
 
 		static uint16_t rows[3][W];
@@ -93,25 +106,25 @@ public:
 				out[1][x * 2] = smooth && left == down ? left : p;
 				out[1][x * 2 + 1] = smooth && down == right ? right : p;
 			}
+			if (showing)
+				for (int k = 0; k < SCALE; ++k)
+					background.fill(OFFSET_X, y * SCALE + k, W * SCALE, out[k]);
 			panel.pushImage(OFFSET_X, y * SCALE, W * SCALE, SCALE,
 				reinterpret_cast<const lgfx::swap565_t *>(out));
 		}
+		background.visible = false;
 	}
 
 private:
 	uint16_t *shadow = nullptr;
 	ScreenTint lastTint = ScreenTint::None;
-	uint16_t lastBackground = 0;
+	bool lastShowing = false;
+	uint8_t lastPicture = 0;
 
 	static uint16_t tinted(uint16_t c, ScreenTint tint)
 	{
 		if (tint == ScreenTint::RedOnDark) // black becomes red, text stays bright
 			return c | 0xE800;
-		if (tint == ScreenTint::RedOnLight) // paper becomes red, ink stays dark
-		{
-			const int r = c >> 11;
-			return (min(31, r * r / 12) << 11) | (((c >> 5) & 63) >> 3 << 5) | ((c & 31) >> 3);
-		}
 		return c;
 	}
 	static void loadRow(uint16_t *to, const uint16_t *from, ScreenTint tint)

@@ -410,7 +410,7 @@
 		uint16_t deltaColor = white;
 		if (state.sessionBestLiveDeltaSeconds.startsWith("-")) deltaColor = white;
 		else if (state.sessionBestLiveDeltaSeconds.startsWith("+") &&
-			state.sessionBestLiveDeltaSeconds != "+0.000") deltaColor = muted;
+			state.sessionBestLiveDeltaSeconds.toFloat() > 0) deltaColor = muted;
 		String delta = state.sessionBestLiveDeltaSeconds;
 		if (delta.startsWith("+") || delta.startsWith("-"))
 			delta = delta.substring(0, 1) + " " + delta.substring(1);

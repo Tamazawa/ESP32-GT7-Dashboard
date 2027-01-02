@@ -1,13 +1,19 @@
 {
   "versions": [
     {
-      "version": "2.1.0",
+      "version": "2.1.3",
       "notes": [
-        "Added a full-screen shift alert to every theme: the whole display flashes red from the car's alert RPM until the upshift.",
-        "On 2.4, 2.8, 3.2 and 3.5-inch boards the alert shows a large gear and the speed, then the selected theme returns. On 4.3, 5 and 7-inch boards the theme stays visible and turns red.",
-        "Added experimental builds for 2.4, 3.2, 3.5, 4.3, 5 and 7-inch Sunton boards.",
-        "Added the native 800x480 WIDE theme for 4.3, 5 and 7-inch boards.",
-        "Theme memory is released when the theme changes, which leaves more free memory for Wi-Fi."
+        "The shift alert now uses the real rev limiter of each car. For some cars, such as the Scirocco, the game sends a maximum that the engine never reaches, so the alert did not start. The dashboard measures the limiter the first time you hold full throttle against it, then remembers it for that car, also after a restart. Until then it uses the maximum from the game.",
+        "SETTINGS shows the limiter of the current car at the bottom and whether it was measured.",
+        "HALO: added the RPM above the gear.",
+        "The shift alert now starts a chosen number of RPM below the rev limit of each car: 400 by default, adjustable from 200 to 1000 under SETTINGS. It can also follow the game's own alert RPM, as before, or be turned off.",
+        "Added six backgrounds that work with every theme: SUNSET, NIGHT CITY, CARBON, HEADLIGHTS, FLAG and TUNNEL. Choose one under SETTINGS, BACKGROUND.",
+        "Every theme now shows the live delta to your fastest lap. It replaces the difference between the last and the best lap.",
+        "Removed the RETRO and POCKET themes. A board that used one of them starts with the default theme.",
+        "Added the DELTA theme: a very large live difference to your fastest lap, on a green panel when you are ahead and a red one when you are behind. It starts after one full lap.",
+        "Added the HALO theme: the RPM bar runs around the edge of the whole screen and both sides meet at the top when it is time to shift. Brake and throttle sliders with percentages sit beside the gear, and it shows the live delta.",
+        "Fixed a memory problem: switching themes now releases the previous theme's memory. In 2.1.0 it was kept until restart.",
+        "Saved Wi-Fi, theme and touch settings stay when updating from 2.1.0 with Erase device off."
       ],
       "manifests": {
         "2432s024": "manifest-2432s024.json",

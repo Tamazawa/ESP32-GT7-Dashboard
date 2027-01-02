@@ -19,7 +19,7 @@
 		return ready ? &sprite : nullptr;
 	}
 
-	lgfx::LovyanGFX *wideTarget = &panel;
+	lgfx::LovyanGFX *wideTarget = &nativeScreen;
 
 	bool wideChanged(const char *id, const String &key, bool forceUpdate)
 	{
@@ -159,7 +159,7 @@
 			wideLabel("CURRENT", 548, 65, muted);
 			wideLabel("LAST", 548, 145, muted);
 			wideLabel("BEST", 548, 225, muted);
-			wideLabel("LAST - BEST", 548, 305, muted);
+			wideLabel("DELTA", 548, 305, muted);
 			wideLabel(state.fuelIsEV ? "ENERGY KWH" : "FUEL %", 12, 394, muted);
 			wideLabel("LAPS LEFT", 172, 394, muted);
 			wideLabel("LAP", 332, 394, muted);
@@ -206,14 +206,14 @@
 		const uint16_t off = tft.color565(28, 31, 33);
 		const bool abs = isActiveValue(state.absActive);
 		const bool tcs = isActiveValue(state.tcActive);
-		drawWideField("wideAbs", 650, 404, 66, 62, "ABS", abs ? TFT_BLACK : tft.color565(150, 158, 163),
+		drawWideField("wideAbs", 650, 404, 66, 62, "ABS", abs ? DASH_INK : tft.color565(150, 158, 163),
 			abs ? tft.color565(255, 205, 0) : off, &WideSmall, forceUpdate);
-		drawWideField("wideTcs", 724, 404, 66, 62, "TCS", tcs ? TFT_BLACK : tft.color565(150, 158, 163),
+		drawWideField("wideTcs", 724, 404, 66, 62, "TCS", tcs ? DASH_INK : tft.color565(150, 158, 163),
 			tcs ? tft.color565(60, 170, 255) : off, &WideSmall, forceUpdate);
 	}
 
-	// The selector shows a reduced picture of the native 800 x 480 layout.
-	void drawWidePreview(DashboardState &state)
+	// The selector shows a reduced picture of a native 800 x 480 layout.
+	void drawWidePreview(DashboardState &state, DashboardTheme theme)
 	{
 		tft.fillScreen(TFT_BLACK);
 		LGFX_Sprite full(&panel);
@@ -221,8 +221,10 @@
 		full.setColorDepth(16);
 		if (!full.createSprite(800, 480)) return;
 		wideTarget = &full;
-		drawWideDashboard(state, true);
-		wideTarget = &panel;
+		if (theme == DashboardTheme::Halo) drawHaloDashboard(state, true);
+		else if (theme == DashboardTheme::Delta) drawDeltaDashboard(state, true);
+		else drawWideDashboard(state, true);
+		wideTarget = &nativeScreen;
 		const float zoom = previewFullscreen ? 0.4f : 0.329f;
 		full.pushRotateZoomWithAA(&tft, 160, previewFullscreen ? 120 : 119, 0, zoom, zoom);
 	}

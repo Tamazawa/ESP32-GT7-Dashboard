@@ -49,7 +49,7 @@
 		}
 		else if (
 			state.sessionBestLiveDeltaSeconds.startsWith("+") &&
-			state.sessionBestLiveDeltaSeconds != "+0.000")
+			state.sessionBestLiveDeltaSeconds.toFloat() > 0)
 		{
 			lastBestColor = TFT_RED;
 		}
@@ -843,7 +843,7 @@
 				classicPedalSprite.drawRoundRect(0, 0, totalWidth, cellHeight, 5,
 					TFT_DARKGREY);
 				classicPedalSprite.pushSprite(x, cellY);
-				if (settingsScreen == SettingsScreen::ThemeSelection)
+				if (previewing())
 				{
 					classicPedalSprite.deleteSprite();
 					spriteWidth = 0;

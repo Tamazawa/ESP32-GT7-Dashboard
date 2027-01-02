@@ -411,7 +411,7 @@
 		uint16_t deltaColor = TFT_WHITE;
 		if (state.sessionBestLiveDeltaSeconds.startsWith("-")) deltaColor = green;
 		else if (state.sessionBestLiveDeltaSeconds.startsWith("+") &&
-			state.sessionBestLiveDeltaSeconds != "+0.000") deltaColor = red;
+			state.sessionBestLiveDeltaSeconds.toFloat() > 0) deltaColor = red;
 		String deltaDisplay = state.sessionBestLiveDeltaSeconds;
 		if (deltaDisplay.startsWith("+") || deltaDisplay.startsWith("-"))
 			deltaDisplay = deltaDisplay.substring(0, 1) + " " + deltaDisplay.substring(1);

@@ -1,4 +1,6 @@
-﻿#include "TelemetrySource.h"
+﻿#include "LiveDelta.h"
+#include "RevLimit.h"
+#include "TelemetrySource.h"
 #include "SimHubProtocol.h"
 #include "DashboardWiFiCredentials.h"
 #include <qrcode.h>
@@ -38,10 +40,8 @@ static constexpr uint8_t DASHBOARD_DISPLAY_ROTATION = 0;
 
 #if defined(DISPLAY_PANEL_800X480)
 #include "dashboard/ScaledCanvas.h"
-#elif defined(DISPLAY_PANEL_3248S035)
-#include "dashboard/ScaledPanel.h"
 #else
-static LGFX tft;
+#include "dashboard/ComposedPanel.h"
 #endif
 
 static const int SCREEN_WIDTH = 320;
@@ -155,14 +155,15 @@ enum class DashboardTheme : uint8_t
 {
 	Classic = 0,
 	GT3 = 1,
-	Retro = 2,
+	// 2 was Retro, 5 was Pocket; a stored value falls back to the default.
 	Radar = 3,
 	Mono = 4,
-	Pocket = 5,
 	Endurance = 6,
 #if defined(DISPLAY_PANEL_800X480)
 	Wide = 7,
 #endif
+	Halo = 8,
+	Delta = 9,
 };
 
 #if defined(DISPLAY_PANEL_800X480)
@@ -180,14 +181,14 @@ struct DashboardThemeDescriptor
 static constexpr DashboardThemeDescriptor DASHBOARD_THEMES[] = {
 	{DashboardTheme::Classic, "CLASSIC"},
 	{DashboardTheme::GT3, "GT3"},
-	{DashboardTheme::Retro, "RETRO"},
 	{DashboardTheme::Radar, "RADAR"},
 	{DashboardTheme::Mono, "MONO"},
-	{DashboardTheme::Pocket, "POCKET"},
 	{DashboardTheme::Endurance, "ENDURANCE"},
 #if defined(DISPLAY_PANEL_800X480)
 	{DashboardTheme::Wide, "WIDE"},
 #endif
+	{DashboardTheme::Halo, "HALO"},
+	{DashboardTheme::Delta, "DELTA"},
 };
 static constexpr size_t DASHBOARD_THEME_COUNT =
 	sizeof(DASHBOARD_THEMES) / sizeof(DASHBOARD_THEMES[0]);
@@ -200,8 +201,13 @@ static constexpr size_t DASHBOARD_THEME_COUNT =
 
 // Canonical dashboard state shared by every renderer. Telemetry parsing and
 // derived-value logic update this state; themes decide only how to present it.
+// None: no reference lap yet. LastLap: SimHub mode, where no live value is sent.
+enum class LiveDeltaKind : uint8_t { None, Live, LastLap };
+
 struct DashboardState
 {
+	LiveDeltaKind liveDeltaKind = LiveDeltaKind::None;
+	int32_t liveDeltaMs = 0;
 	int rpmPercent = 50;
 	int prev_rpmPercent = 50;
 	int rpmRedLineSetting = 90;
@@ -277,6 +283,9 @@ class SHCustomProtocol : private DashboardState
 private:
     TelemetrySelector telemetry;
     DashboardState gt7State, simhubState;
+    LiveDelta liveDelta;
+    uint32_t liveDeltaTime = 0;
+    RevLimit revLimit;
     bool gt7Dirty = false, simhubDirty = false;
     bool firstRun = false, networkChanged = true, gt7TransportReady = false;
     bool wifiConfigured = false;
@@ -301,6 +310,37 @@ private:
 	DashboardTheme previewDashboardTheme = DashboardTheme::GT3;
 	DashboardState themePreviewData;
 	bool previewFullscreen = false;
+	uint8_t appliedBackground = 0;
+
+	// RPM below the rev limit of the car at which the screen starts flashing.
+	static constexpr int SHIFT_ALERT_GAME = 0;
+	static constexpr int SHIFT_ALERT_OFF = -1;
+	static constexpr int SHIFT_ALERT_DEFAULT = 400;
+	int shiftAlertRpm = SHIFT_ALERT_DEFAULT;
+	float shiftAlertStart = 0; // 0: the game decides
+
+	// Same choices and order as in the Android app.
+	static constexpr int SHIFT_ALERT_COUNT = 9;
+	static int shiftAlertChoice(int index)
+	{
+		static const int16_t choices[SHIFT_ALERT_COUNT] = {SHIFT_ALERT_OFF,
+			SHIFT_ALERT_GAME, 200, 300, 400, 500, 600, 800, 1000};
+		return choices[index];
+	}
+
+	static String shiftAlertName(int alert)
+	{
+		if (alert == SHIFT_ALERT_OFF) return "OFF";
+		if (alert == SHIFT_ALERT_GAME) return "SET BY THE GAME";
+		return String(alert) + " RPM";
+	}
+
+	void selectShiftAlert(int alert)
+	{
+		shiftAlertRpm = alert;
+		if (dashboardPreferencesReady)
+			dashboardPreferences.putShort("shiftAlert", shiftAlertRpm);
+	}
 	bool dashboardPreferencesReady = false;
 
 	uint16_t touchX, touchY; // definisce i due interi per gestione touchscreen
@@ -354,6 +394,8 @@ private:
 		Closed,
 		Main,
 		ThemeSelection,
+		BackgroundSelection,
+		FlashSelection,
 		DeviceSettings,
 		InitialTouch,
 		ConnectionChoice,
@@ -477,7 +519,9 @@ private:
 		themePreviewData.currentLapTime = "01:24.631";
 		themePreviewData.lastLapTime = "01:25.104";
 		themePreviewData.bestLapTime = "01:24.382";
-		themePreviewData.sessionBestLiveDeltaSeconds = "-0.237";
+		themePreviewData.sessionBestLiveDeltaSeconds = "-0.24";
+		themePreviewData.liveDeltaKind = LiveDeltaKind::Live;
+		themePreviewData.liveDeltaMs = -240;
 		themePreviewData.sessionBestLiveDeltaProgressSeconds = "-0.24";
 		// These legacy protocol fields currently carry REM, POS, LAP and FUEL.
 		themePreviewData.tyrePressureFrontLeft = "4";
@@ -570,6 +614,14 @@ private:
 			touchSetupRequired = true;
 		}
 		pendingTouchRotation = touchRotation;
+		background.select(dashboardPreferencesReady
+			? dashboardPreferences.getUChar("background", 0) : 0);
+		if (dashboardPreferencesReady)
+			shiftAlertRpm = constrain(static_cast<int>(dashboardPreferences.getShort(
+				"shiftAlert", SHIFT_ALERT_DEFAULT)), static_cast<int>(SHIFT_ALERT_OFF), 2000);
+		if (dashboardPreferencesReady &&
+			dashboardPreferences.getBytesLength("revLimits") == sizeof(revLimit.entries))
+			dashboardPreferences.getBytes("revLimits", revLimit.entries, sizeof(revLimit.entries));
 
 		activeDashboardTheme = isValidDashboardTheme(storedTheme)
 			? static_cast<DashboardTheme>(storedTheme)
@@ -595,13 +647,6 @@ private:
 	GT7DerivedMetrics derivedMetrics;
 
 #endif
-
-	void resetLapDifference()
-	{
-		previousBestLapMs = -1;
-		lastProcessedLapMs = -1;
-		gt7LapDifference = "+0.000";
-	}
 
 	String formatLapTimeMs(int32_t milliseconds)
 	{
@@ -775,7 +820,7 @@ public:
 			return false;
 		}
 
-        if (!telemetry.gt7.alive(millis())) { derivedMetrics.reset(); resetLapDifference(); }
+        if (!telemetry.gt7.alive(millis())) { derivedMetrics.reset(); }
 		hasReceivedGT7Packet = true;
 		lastGT7PacketId = packetId;
 		lastGT7PacketTime = millis();
@@ -794,8 +839,20 @@ public:
 
 		// RPM Bar
 		const float rpm = data.EngineRPM;
-		const float maxRpm = data.maxAlertRPM;
-		const float redLineRpm = data.minAlertRPM;
+		// The maximum sent by the game is too high for some cars, so the real
+		// limiter is measured while driving and then remembered for that car.
+		const bool gameMaxValid = data.maxAlertRPM >= 1000 && data.maxAlertRPM <= 25000;
+		float wheelSpeed = 0;
+		for (int i = 0; i < 4; ++i)
+			wheelSpeed = max(wheelSpeed, fabsf(data.wheelRPS[i] * data.tyreRadius[i]));
+		const RevLimit::Input revInput = {
+			rpm, currentGear, data.throttle / 255.0f, data.speed, wheelSpeed,
+			data.clutch > 0.1f, (static_cast<uint16_t>(data.flags) &
+				static_cast<uint16_t>(SimulatorFlags::TCSActive)) != 0,
+			data.carCode, gameMaxValid ? data.maxAlertRPM : 0};
+		if (revLimit.update(revInput, millis()) && dashboardPreferencesReady)
+			dashboardPreferences.putBytes("revLimits", revLimit.entries, sizeof(revLimit.entries));
+		const float maxRpm = gameMaxValid ? revLimit.limit() : 0;
 		state.engineRpm = max(0, static_cast<int>(lroundf(rpm)));
 		static constexpr float FALLBACK_MAX_RPM = 10000.0f;
 		static constexpr float MIN_REASONABLE_MAX_RPM = 1000.0f;
@@ -803,6 +860,14 @@ public:
 		const bool maxRpmValid = maxRpm >= MIN_REASONABLE_MAX_RPM &&
 			maxRpm <= MAX_REASONABLE_MAX_RPM;
 		const float effectiveMaxRpm = maxRpmValid ? maxRpm : FALLBACK_MAX_RPM;
+
+		// The alert starts the chosen number of RPM below the limiter, or where the
+		// game itself would start it.
+		const bool ownAlert = shiftAlertRpm > 0 && maxRpmValid;
+		const float redLineRpm = ownAlert
+			? max(maxRpm * 0.7f, maxRpm - shiftAlertRpm)
+			: min(static_cast<float>(data.minAlertRPM), maxRpm * 0.97f);
+		shiftAlertStart = ownAlert ? redLineRpm : 0;
 
 		state.rpmAlertRangeValid = maxRpmValid && redLineRpm > 0.0f &&
 			redLineRpm < maxRpm;
@@ -814,7 +879,9 @@ public:
 
 		state.rpmRedLineSetting = state.rpmAlertRangeValid
 			? constrain(
-				static_cast<int>((redLineRpm / maxRpm) * 100.0f),
+				static_cast<int>(ownAlert
+					? ceilf((redLineRpm / maxRpm) * 100.0f)
+					: (redLineRpm / maxRpm) * 100.0f),
 				1,
 				99)
 			: 90;
@@ -829,13 +896,20 @@ public:
 		const int totalLapCount = max(0, static_cast<int>(data.totalLaps));
 
 		// 銝????雿喳????榆??雿喳??＊蝷?+0.000??
-		state.sessionBestLiveDeltaSeconds =
-			updateLastBestDifference(
-				data.lastLaptime,
-				data.bestLaptime);
-
-		// 甇斗?雿??＊蝷?Delta P嚗?Ｘ?箸硃?嚗?頠?璇?
 		state.sessionBestLiveDeltaProgressSeconds = "";
+
+		liveDelta.update(data.position[0], data.position[2], data.currentLap,
+			data.lapCount, data.lastLaptime, data.bestLaptime, data.carCode);
+		state.liveDeltaKind = liveDelta.valid() ? LiveDeltaKind::Live : LiveDeltaKind::None;
+		// Four changes a second are readable; sixty are not.
+		if (!liveDelta.valid() || millis() - liveDeltaTime >= 250)
+		{
+			liveDeltaTime = millis();
+			state.liveDeltaMs = liveDelta.valid() ? liveDelta.milliseconds() : 0;
+			// The leading space keeps the placeholder from being read as a gain.
+			state.sessionBestLiveDeltaSeconds = liveDelta.valid()
+				? formatLiveDelta(state.liveDeltaMs) : String(" --");
+		}
 
 		if (totalLapCount > 0)
 		{
@@ -963,6 +1037,9 @@ public:
 		const uint16_t flags = static_cast<uint16_t>(data.flags);
 		state.revLimitAlertActive =
 			(flags & static_cast<uint16_t>(SimulatorFlags::RevLimiterBlinkAlertActive)) != 0;
+		// Exact RPM here; the percentage above is only good to about 100 RPM.
+		if (shiftAlertStart > 0 && state.rpmAlertRangeValid)
+			state.revLimitAlertActive = data.EngineRPM >= shiftAlertStart;
 
 		// GT7 flags bit 0嚗?頛???潸魚??擏??恍銝准?
 		// ??詨??魚??頛?恍??霈? false??
@@ -1149,8 +1226,12 @@ public:
         next.rpmAlertRangeValid = isfinite(frame.values[6]) && isfinite(frame.values[7]) && frame.values[7] > 0;
         next.revLimitAlertActive = next.rpmAlertRangeValid && next.rpmPercent >= next.rpmRedLineSetting;
         next.currentLapTime = text(8); next.lastLapTime = text(9); next.bestLapTime = text(10);
-        next.sessionBestLiveDeltaSeconds = text(9) == "--" || text(10) == "--" ? "--" :
+        next.sessionBestLiveDeltaSeconds = text(9) == "--" || text(10) == "--" ? " --" :
             formatLastBestDifference(parseLapTimeStringMs(text(9)), parseLapTimeStringMs(text(10)));
+        {
+            const int32_t last = parseLapTimeStringMs(text(9)), best = parseLapTimeStringMs(text(10));
+            if (last > 0 && best > 0) { next.liveDeltaKind = LiveDeltaKind::LastLap; next.liveDeltaMs = last - best; }
+        }
         next.tyrePressureFrontLeft = text(11); next.tyrePressureFrontRight = text(12);
         next.tyrePressureRearLeft = text(13) + "/" + text(14);
         next.fuelValueValid = isfinite(frame.values[15]);
@@ -1188,7 +1269,7 @@ public:
         const TelemetrySource before = telemetry.active;
         const TelemetrySource selected = firstRun ? TelemetrySource::None : telemetry.update(now);
         if (before != selected) {
-            resetLapDifference(); derivedMetrics.reset();
+            derivedMetrics.reset();
             static_cast<DashboardState &>(*this) = DashboardState();
             if (settingsScreen == SettingsScreen::Closed) invalidateDashboardRenderer();
             else { connectingScreenActive = false; forceUpdate = true; }
@@ -1322,15 +1403,33 @@ public:
 
 	void idle() {}
 
+	// Theme and background selection both show a live dashboard.
+	bool previewing() const
+	{
+		return settingsScreen == SettingsScreen::ThemeSelection ||
+			settingsScreen == SettingsScreen::BackgroundSelection;
+	}
+
 	void renderDashboard(DashboardTheme theme, DashboardState &state, bool forceUpdate)
+	{
+		// Menus and the waiting screen stay on plain black.
+		background.visible = true;
+		if (forceUpdate)
+		{
+			// CLASSIC relies on a cleared screen; the others clear it themselves.
+			if (theme == DashboardTheme::Classic) tft.fillScreen(TFT_BLACK);
+			tft.fillSides(TFT_BLACK);
+		}
+		drawTheme(theme, state, forceUpdate);
+		background.visible = false;
+	}
+
+	void drawTheme(DashboardTheme theme, DashboardState &state, bool forceUpdate)
 	{
 		switch (theme)
 		{
 		case DashboardTheme::Classic:
 			drawPage1Legacy(state, forceUpdate);
-			break;
-		case DashboardTheme::Retro:
-			drawRetroDashboard(state, forceUpdate);
 			break;
 		case DashboardTheme::Radar:
 			drawRadarDashboard(state, forceUpdate);
@@ -1338,18 +1437,29 @@ public:
 		case DashboardTheme::Mono:
 			drawMonoDashboard(state, forceUpdate);
 			break;
-		case DashboardTheme::Pocket:
-			drawPocketDashboard(state, forceUpdate);
-			break;
 		case DashboardTheme::Endurance:
 			drawEnduranceDashboard(state, forceUpdate);
 			break;
 #if defined(DISPLAY_PANEL_800X480)
 		case DashboardTheme::Wide:
-			if (settingsScreen == SettingsScreen::ThemeSelection) drawWidePreview(state);
+			if (previewing()) drawWidePreview(state, theme);
 			else drawWideDashboard(state, forceUpdate);
 			break;
 #endif
+		case DashboardTheme::Halo:
+#if defined(DISPLAY_PANEL_800X480)
+			if (previewing()) drawWidePreview(state, theme);
+			else
+#endif
+				drawHaloDashboard(state, forceUpdate);
+			break;
+		case DashboardTheme::Delta:
+#if defined(DISPLAY_PANEL_800X480)
+			if (previewing()) drawWidePreview(state, theme);
+			else
+#endif
+				drawDeltaDashboard(state, forceUpdate);
+			break;
 		case DashboardTheme::GT3:
 		default:
 #if GT7_DASHBOARD_LEGACY_UI
@@ -1392,20 +1502,16 @@ public:
 	void releaseSpriteAfterThemePreview(LGFX_Sprite &sprite, bool &created)
 	{
 		if (created) themeSprites[&sprite] = &created;
-		if (settingsScreen != SettingsScreen::ThemeSelection || !created) return;
+		if (!previewing() || !created) return;
 		sprite.deleteSprite();
 		created = false;
 	}
 
 #include "dashboard/DashboardIcons.inc"
 
-#include "dashboard/themes/RetroTheme.inc"
-
 #include "dashboard/themes/RadarTheme.inc"
 
 #include "dashboard/themes/MonoTheme.inc"
-
-#include "dashboard/themes/PocketTheme.inc"
 
 #include "dashboard/themes/EnduranceTheme.inc"
 
@@ -1415,6 +1521,9 @@ public:
 
 #include "dashboard/themes/WideTheme.inc"
 #endif
+
+#include "dashboard/themes/HaloTheme.inc"
+#include "dashboard/themes/DeltaTheme.inc"
 
 	void drawThemePlaceholder(
 		const DashboardState &state,
@@ -1455,6 +1564,7 @@ public:
 	void drawConnectingScreenBase()
 	{
 		tft.fillScreen(TFT_BLACK);
+		tft.fillSides(TFT_BLACK);
 
 		tft.setTextPadding(0);
 		tft.setTextDatum(MC_DATUM);
@@ -1661,42 +1771,6 @@ public:
 			   value == "1";
 	}
 
-	int32_t previousBestLapMs = -1;
-	int32_t lastProcessedLapMs = -1;
-    String gt7LapDifference = "+0.000";
-
-	String updateLastBestDifference(
-		int32_t lastLapMs,
-		int32_t bestLapMs)
-	{
-		if (lastLapMs <= 0 || bestLapMs <= 0)
-		{
-			return "+0.000";
-		}
-
-		// ????銝??賣?????銴???芾???甈～?
-		if (lastLapMs == lastProcessedLapMs)
-		{
-			return gt7LapDifference;
-		}
-
-		lastProcessedLapMs = lastLapMs;
-
-		String result = "+0.000";
-
-		if (previousBestLapMs > 0)
-		{
-			result = formatDeltaSeconds(
-				static_cast<float>(lastLapMs - previousBestLapMs) / 1000.0f);
-		}
-
-		// ?砍???摰?嚗??湔靽???雿喳???
-		previousBestLapMs = bestLapMs;
-		gt7LapDifference = result;
-
-		return result;
-	}
-
 #include "dashboard/themes/GT3Theme.inc"
 
 #include "dashboard/themes/ClassicTheme.inc"
@@ -1762,7 +1836,11 @@ public:
 			tft.drawLine(SCREEN_WIDTH - 32 + offset, 20,
 				SCREEN_WIDTH - 42 + offset, 30, TFT_WHITE);
 		}
-		const String previewThemeName = dashboardThemeName(previewDashboardTheme);
+		const bool pictures = settingsScreen == SettingsScreen::BackgroundSelection;
+		const String previewThemeName = pictures
+			? String(DashBackground::name(background.current()))
+			: String(dashboardThemeName(previewDashboardTheme));
+		const int count = pictures ? DashBackground::COUNT : static_cast<int>(DASHBOARD_THEME_COUNT);
 		tft.setTextFont(2);
 		tft.drawString(previewThemeName, X_CENTER, 17);
 		tft.setTextFont(1);
@@ -1770,13 +1848,15 @@ public:
 		const int indicatorWidth = 6;
 		const int indicatorHeight = 3;
 		const int indicatorGap = 3;
-		const int totalWidth = static_cast<int>(DASHBOARD_THEME_COUNT) * indicatorWidth +
-			(static_cast<int>(DASHBOARD_THEME_COUNT) - 1) * indicatorGap;
+		const int totalWidth = count * indicatorWidth +
+			(count - 1) * indicatorGap;
 		const int indicatorX = (SCREEN_WIDTH - totalWidth) / 2;
-		const size_t previewIndex = dashboardThemeIndex(previewDashboardTheme);
-		const size_t appliedIndex = dashboardThemeIndex(activeDashboardTheme);
+		const int previewIndex = pictures ? background.current()
+			: static_cast<int>(dashboardThemeIndex(previewDashboardTheme));
+		const int appliedIndex = pictures ? appliedBackground
+			: static_cast<int>(dashboardThemeIndex(activeDashboardTheme));
 		const uint16_t appliedColor = tft.color565(92, 176, 112);
-		for (size_t i = 0; i < DASHBOARD_THEME_COUNT; ++i)
+		for (int i = 0; i < count; ++i)
 		{
 			const uint16_t indicatorColor = i == appliedIndex
 				? appliedColor
@@ -1880,19 +1960,53 @@ public:
 		}
 	}
 
+	void drawMainSettingsButton(int button, bool pressed)
+	{
+		const String label =
+			button == 0 ? String("DASHBOARD: ") + dashboardThemeName(activeDashboardTheme) :
+			button == 1 ? String("REVLIM FLASH: ") + shiftAlertName(shiftAlertRpm) :
+			button == 2 ? String("BACKGROUND: ") + background.name(background.current()) :
+			button == 3 ? String("DEVICE SETTINGS") : String("BACK");
+		drawSettingsButton(30, 44 + button * 38, 260, 33, label, pressed);
+	}
+
+	// Two columns of five, read from top to bottom; the last one is BACK.
+	void drawFlashButton(int button, bool pressed)
+	{
+		const bool back = button == SHIFT_ALERT_COUNT;
+		drawSettingsButton(button < 5 ? 10 : 165, 44 + button % 5 * 38, 145, 33,
+			back ? String("BACK") : shiftAlertName(shiftAlertChoice(button)), pressed,
+			!back && shiftAlertChoice(button) == shiftAlertRpm);
+	}
+
+	void drawRevLimitLine()
+	{
+		if (telemetry.mode == TelemetryMode::SimHub || revLimit.limit() <= 0) return;
+		tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+		tft.drawString("Limiter of this car: " + String(revLimit.limit()) + " RPM, " +
+			(revLimit.isMeasured() ? "measured" : "from the game"), X_CENTER, 235, 1);
+	}
+
 	void drawSettingsScreen(int pressedButton = -1)
 	{
 		tft.fillScreen(TFT_BLACK);
+		tft.fillSides(TFT_BLACK);
 		tft.setTextPadding(0);
 		tft.setTextDatum(MC_DATUM);
 
 		if (settingsScreen == SettingsScreen::Main)
 		{
 			tft.setTextColor(TFT_WHITE, TFT_BLACK);
-			tft.drawString("SETTINGS", X_CENTER, 25, 4);
-			drawSettingsButton(30, 55, 260, 48, "SELECT THEME", pressedButton == 0);
-			drawSettingsButton(30, 113, 260, 48, "DEVICE SETTINGS", pressedButton == 1);
-			drawSettingsButton(30, 171, 260, 48, "BACK", pressedButton == 2);
+			tft.drawString("SETTINGS", X_CENTER, 22, 4);
+			for (int i = 0; i < 5; ++i) drawMainSettingsButton(i, pressedButton == i);
+			drawRevLimitLine();
+		}
+		else if (settingsScreen == SettingsScreen::FlashSelection)
+		{
+			tft.setTextColor(TFT_WHITE, TFT_BLACK);
+			tft.drawString("REVLIM FLASH", X_CENTER, 22, 4);
+			for (int i = 0; i <= SHIFT_ALERT_COUNT; ++i) drawFlashButton(i, pressedButton == i);
+			drawRevLimitLine();
 		}
         else if (settingsScreen == SettingsScreen::InitialTouch) {
             tft.setTextColor(TFT_WHITE, TFT_BLACK);
@@ -1954,7 +2068,7 @@ public:
             tft.drawString("192.168.4.1", 235, 164, 2);
             drawSettingsButton(105, 204, 110, 28, "BACK", pressedButton == 0);
         }
-		else if (settingsScreen == SettingsScreen::ThemeSelection)
+		else if (previewing())
 		{
 			renderThemePreview();
 		}
@@ -2006,14 +2120,13 @@ public:
         }
 		if (settingsScreen == SettingsScreen::Main)
 		{
-			if (button == 0)
-				drawSettingsButton(30, 55, 260, 48, "SELECT THEME", pressed);
-			else if (button == 1)
-				drawSettingsButton(30, 113, 260, 48, "DEVICE SETTINGS", pressed);
-			else if (button == 2)
-				drawSettingsButton(30, 171, 260, 48, "BACK", pressed);
+			if (button >= 0) drawMainSettingsButton(button, pressed);
 		}
-		else if (settingsScreen == SettingsScreen::ThemeSelection)
+		else if (settingsScreen == SettingsScreen::FlashSelection)
+		{
+			if (button >= 0) drawFlashButton(button, pressed);
+		}
+		else if (previewing())
 		{
 			// Preview controls intentionally have no pressed-state redraw. Avoiding
 			// a second full overlay pass keeps touch feedback flicker-free.
@@ -2061,9 +2174,10 @@ public:
 		screenOffByUser = false;
 		tft.setBrightness(normalBrightness());
 		currentBrightness = normalBrightness();
-		if (screen == SettingsScreen::ThemeSelection &&
-			settingsScreen != SettingsScreen::ThemeSelection)
+		if (!previewing() && (screen == SettingsScreen::ThemeSelection ||
+			screen == SettingsScreen::BackgroundSelection))
 		{
+			appliedBackground = background.current();
 			previewDashboardTheme = activeDashboardTheme;
 			previewFullscreen = false;
 		}
@@ -2076,6 +2190,9 @@ public:
 
 	void closeSettings()
 	{
+		// Leaving without APPLY, also by time-out, restores the picture.
+		if (settingsScreen == SettingsScreen::BackgroundSelection &&
+			background.current() != appliedBackground) background.select(appliedBackground);
 		settingsScreen = SettingsScreen::Closed;
 		previewFullscreen = false;
 		wifiResetConfirmOpen = false;
@@ -2185,11 +2302,18 @@ public:
         }
 		if (settingsScreen == SettingsScreen::Main)
 		{
-			if (touchInside(30, 55, 260, 48)) return 0;
-			if (touchInside(30, 113, 260, 48)) return 1;
-			if (touchInside(30, 171, 260, 48)) return 2;
+			if (touchInside(30, 44, 260, 33)) return 0;
+			if (touchInside(30, 82, 260, 33)) return 1;
+			if (touchInside(30, 120, 260, 33)) return 2;
+			if (touchInside(30, 158, 260, 33)) return 3;
+			if (touchInside(30, 196, 260, 33)) return 4;
 		}
-		else if (settingsScreen == SettingsScreen::ThemeSelection)
+		else if (settingsScreen == SettingsScreen::FlashSelection)
+		{
+			for (int i = 0; i <= SHIFT_ALERT_COUNT; ++i)
+				if (touchInside(i < 5 ? 10 : 165, 44 + i % 5 * 38, 145, 33)) return i;
+		}
+		else if (previewing())
 		{
 			if (previewFullscreen) return 5;
 			if (touchInside(0, 0, SCREEN_WIDTH / 3, 40)) return 0;
@@ -2247,14 +2371,32 @@ public:
 			if (button == 0)
 				showSettingsScreen(SettingsScreen::ThemeSelection);
 			else if (button == 1)
-				showSettingsScreen(SettingsScreen::DeviceSettings);
+				showSettingsScreen(SettingsScreen::FlashSelection);
 			else if (button == 2)
+				showSettingsScreen(SettingsScreen::BackgroundSelection);
+			else if (button == 3)
+				showSettingsScreen(SettingsScreen::DeviceSettings);
+			else if (button == 4)
 				closeSettings();
 		}
-		else if (settingsScreen == SettingsScreen::ThemeSelection)
+		else if (settingsScreen == SettingsScreen::FlashSelection)
+		{
+			if (button >= 0 && button < SHIFT_ALERT_COUNT)
+				selectShiftAlert(shiftAlertChoice(button));
+			if (button >= 0) showSettingsScreen(SettingsScreen::Main);
+		}
+		else if (previewing())
 		{
 			if (button == 0 || button == 1)
 			{
+				if (settingsScreen == SettingsScreen::BackgroundSelection)
+				{
+					background.select((background.current() + (button == 0
+						? DashBackground::COUNT - 1 : 1)) % DashBackground::COUNT);
+					settingsLastInteractionTime = millis();
+					renderThemePreview();
+					return;
+				}
 				const size_t currentIndex = dashboardThemeIndex(previewDashboardTheme);
 				const size_t nextIndex = button == 0
 					? (currentIndex + DASHBOARD_THEME_COUNT - 1) % DASHBOARD_THEME_COUNT
@@ -2275,6 +2417,14 @@ public:
 			}
 			else if (button == 4)
 			{
+				if (settingsScreen == SettingsScreen::BackgroundSelection)
+				{
+					appliedBackground = background.current();
+					if (dashboardPreferencesReady)
+						dashboardPreferences.putUChar("background", appliedBackground);
+					closeSettings();
+					return;
+				}
 				const DashboardTheme selectedTheme = previewDashboardTheme;
 				const bool changed = selectedTheme != activeDashboardTheme;
 				settingsScreen = SettingsScreen::Closed;
@@ -2318,6 +2468,8 @@ public:
                 if (dashboardPreferencesReady) dashboardPreferences.clear();
                 activeDashboardTheme = renderedDashboardTheme = previewDashboardTheme = DashboardTheme::GT3;
                 userBrightnessPercent = DEFAULT_BRIGHTNESS_PERCENT;
+                shiftAlertRpm = SHIFT_ALERT_DEFAULT;
+                revLimit = RevLimit();
                 touchRotation = pendingTouchRotation = TouchRotation::Deg0;
                 touchSetupRequired = true;
                 connectionChoiceCanCancel = false;

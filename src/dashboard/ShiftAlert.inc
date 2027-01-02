@@ -1,5 +1,6 @@
 	// ---- Full-screen shift alert -------------------------------------------
-	// The whole screen flashes red from the car's alert RPM until the upshift.
+	// The whole screen flashes red from the alert RPM (see shiftAlertRpm) until
+	// the upshift.
 	static constexpr int SHIFT_ALERT_HYSTERESIS = 2;
 	// 170 ms on + 170 ms off = just under 3 flashes per second. Faster
 	// full-screen red flashing is a known photosensitive-seizure trigger.
@@ -15,7 +16,7 @@
 		const bool power = state.tcLevel == "--" || state.tcLevel.toInt() > 20;
 		const int threshold = state.rpmRedLineSetting -
 			(shiftAlertActive ? SHIFT_ALERT_HYSTERESIS : 0);
-		const bool active = power && (state.revLimitAlertActive ||
+		const bool active = shiftAlertRpm != SHIFT_ALERT_OFF && power && (state.revLimitAlertActive ||
 			(state.rpmAlertRangeValid && state.rpmPercent >= threshold));
 		if (active && !shiftAlertActive) shiftAlertStarted = millis();
 		shiftAlertActive = active;
@@ -44,7 +45,9 @@
 		if (screenSleeping) return;
 		const bool dashboard = settingsScreen == SettingsScreen::Closed &&
 			previousGameRunning && currentPage == 1;
-		if (dashboard && activeDashboardTheme == DashboardTheme::Wide)
+		if (dashboard && (activeDashboardTheme == DashboardTheme::Wide ||
+			activeDashboardTheme == DashboardTheme::Halo ||
+			activeDashboardTheme == DashboardTheme::Delta))
 		{
 			canvasShown = false;
 			return;
@@ -54,13 +57,8 @@
 
 		if (canvasShown && millis() - lastPresent < 30) return;
 		lastPresent = millis();
-		const bool light = dashboard && (activeDashboardTheme == DashboardTheme::Retro ||
-			activeDashboardTheme == DashboardTheme::Pocket);
-		const uint16_t background = !light ? TFT_BLACK
-			: tft.color565(tft.readPixelRGB(0, 239).r, tft.readPixelRGB(0, 239).g,
-				tft.readPixelRGB(0, 239).b);
-		tft.present(!canvasShown, !shiftAlertRed ? ScreenTint::None
-			: light ? ScreenTint::RedOnLight : ScreenTint::RedOnDark, background);
+		tft.present(!canvasShown, shiftAlertRed ? ScreenTint::RedOnDark : ScreenTint::None,
+			dashboard || previewing());
 		canvasShown = true;
 	}
 #else
@@ -78,9 +76,7 @@
 			if (compactAlertShown)
 			{
 				compactAlertShown = false;
-#if defined(DISPLAY_PANEL_3248S035)
 				tft.fillSides(TFT_BLACK);
-#endif
 				invalidateDashboardRenderer();
 			}
 			return false;
@@ -97,9 +93,7 @@
 		if (full)
 		{
 			tft.fillScreen(wideBg);
-#if defined(DISPLAY_PANEL_3248S035)
 			tft.fillSides(wideBg);
-#endif
 			tft.setTextPadding(0);
 			tft.setFont(&WideGear);
 			tft.drawString(state.gear, 76, 120);

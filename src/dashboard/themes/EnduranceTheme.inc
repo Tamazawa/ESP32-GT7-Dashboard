@@ -369,7 +369,7 @@
 		if (active)
 		{
 			tft.fillRoundRect(x + 8, 202, 28, 23, 3, activeColor);
-			tft.setTextColor(TFT_BLACK, activeColor);
+			tft.setTextColor(DASH_INK, activeColor);
 			tft.drawString("ON", x + 22, 213, 2);
 		}
 		else
@@ -462,7 +462,7 @@
 			"enduranceGear", TFT_WHITE, panel,
 			&fonts::DejaVu72, MC_DATUM, redraw, 1.0f, 1.0f);
 		drawEnduranceValueBuffered(101, 133, 61, 23, state.speed,
-			"enduranceSpeed", TFT_BLACK, TFT_WHITE,
+			"enduranceSpeed", DASH_INK, TFT_WHITE,
 			&fonts::FreeSans18pt7b, MC_DATUM, redraw,
 			speedSprite, speedSpriteCreated, 0.80f, 0.78f);
 		const int displayedRpm = ((state.engineRpm + 25) / 50) * 50;
@@ -489,13 +489,13 @@
 		uint16_t deltaColor = TFT_WHITE;
 		if (state.sessionBestLiveDeltaSeconds.startsWith("-")) deltaColor = green;
 		else if (state.sessionBestLiveDeltaSeconds.startsWith("+") &&
-			state.sessionBestLiveDeltaSeconds != "+0.000") deltaColor = red;
+			state.sessionBestLiveDeltaSeconds.toFloat() > 0) deltaColor = red;
 		if (redraw)
 		{
 			tft.drawRoundRect(127, 182, 91, 54, 4, line);
 			tft.setTextColor(muted, TFT_BLACK);
 			tft.setTextDatum(MC_DATUM);
-			tft.drawString("LAST DELTA", 172, 190, 1);
+			tft.drawString("LIVE DELTA", 172, 190, 1);
 			tft.setTextDatum(TL_DATUM);
 		}
 		drawEnduranceValueBuffered(130, 199, 85, 29,
